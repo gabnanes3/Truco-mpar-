@@ -1,8 +1,9 @@
 # Truco Ímpar
 
-**Sem dupla, sem dó.** Truco paulista online em que cada um joga por si: funciona com 3, 5 ou 7 pessoas
-(e também com 2, 4 ou 6). Sem cadastro e sem instalar nada: alguém abre a mesa, manda o link no grupo e
-a turma entra pelo celular.
+**Sem dupla, sem dó.** Truco paulista online que nasceu pro número ímpar: **todos contra todos**, de 2 a 7
+pessoas, cada um jogando por si. E quando a turma quiser o truco de sempre, a mesma mesa joga **1x1** ou
+**2x2 em duplas**. Sem cadastro e sem instalar nada: alguém abre a mesa, manda o link no grupo e a turma
+entra pelo celular.
 
 **Jogar agora: <https://gabnanes3.github.io/Truco-mpar-/>**
 
@@ -11,15 +12,40 @@ a turma entra pelo celular.
 1. Escreva seu nome e toque em **Abrir uma mesa**.
 2. Mande o link da mesa (botão **Mandar no zap** ou **Copiar link**) pra turma. Quem recebe só escreve o
    nome e entra. Também dá pra entrar digitando o código de 6 letras.
-3. Quem abriu a mesa escolhe se a partida vai até **6, 9 ou 12 pontos** e toca em **Começar**.
+3. Quem abriu a mesa escolhe **como vai ser** (1x1, 2x2 em duplas ou todos contra todos), se a partida vai
+   até **6, 9 ou 12 pontos**, e toca em **Começar**.
 4. Quem chegar depois que a partida começou assiste, e entra na próxima.
 
 Se o celular bloquear a tela, trocar de rede ou a página recarregar, é só voltar pelo mesmo link: sua
 cadeira e suas cartas continuam lá.
 
-## Regras do truco individual
+## Os três formatos
 
-- De 2 a 7 jogadores, **todos contra todos**. Só quem leva a mão pontua. Ganha a partida quem chegar
+| Formato | Quanta gente | Quem pontua |
+| --- | --- | --- |
+| **1x1** | exatamente **2** | cada um por si, mano a mano |
+| **2x2 em duplas** | exatamente **4** | as duas duplas; sua dupla é quem senta na sua frente |
+| **Todos contra todos** | de **3 a 7** (também roda com 2) | cada um por si |
+
+A mesa começa em todos contra todos, e quem abriu a mesa troca o formato na sala, antes de começar. O 1x1
+e o 2x2 só começam com a mesa cheia (2 e 4 jogadores) — a sala diz quanta gente ainda falta; quem chega
+além disso assiste e entra na próxima.
+
+### No 2x2 em duplas
+
+- As cadeiras se alternam: **você joga com quem senta na sua frente**. Na sala, o botão **Trocar as
+  duplas** gira os pares até a turma gostar da divisão.
+- Os pontos são da dupla: os dois nomes mostram sempre o mesmo placar, e na mesa a sua dupla aparece
+  marcada como tal.
+- Se as duas cartas mais fortes da rodada forem da mesma dupla, a rodada é dela (só mela quando o empate
+  é entre duplas diferentes).
+- No truco, **uma resposta vale pelos dois**: a primeira que chegar decide pela dupla. Quem corre tira a
+  dupla inteira da mão, e quem pediu (ou a dupla de quem pediu) não pode pedir de novo em seguida.
+- Se alguém sai da mesa no meio da partida, a dupla inteira sai junto e a partida é da outra dupla.
+
+## Regras do truco
+
+- De 2 a 7 jogadores. Só quem leva a mão pontua — sozinho ou em dupla. Ganha a partida quem chegar
   primeiro aos pontos combinados (6, 9 ou 12).
 - Baralho de 40 cartas. Da mais fraca pra mais forte: `4 5 6 7 Q J K A 2 3`.
 - Em cada mão vira uma carta no meio da mesa (a **vira**). A **manilha** é a carta seguinte à vira nessa
@@ -28,7 +54,7 @@ cadeira e suas cartas continuam lá.
 - Fora as manilhas, o naipe não desempata: cartas de mesmo valor **empatam** e a rodada "mela".
 - Cada um recebe 3 cartas. A mão tem até 3 rodadas; em cada uma todos jogam uma carta, em ordem, e a mais
   forte leva a rodada. Quem ganha a rodada abre a próxima.
-- Leva a mão quem ganhar 2 rodadas. Nos empates:
+- Leva a mão quem ganhar 2 rodadas (em duplas, tanto faz qual dos dois ganhou). Nos empates:
   - melou a 1ª: leva quem ganhar a 2ª;
   - melou a 2ª: leva quem ganhou a 1ª;
   - três rodadas com três ganhadores diferentes (ou a 3ª melada): leva quem ganhou a 1ª;
@@ -42,7 +68,7 @@ cadeira e suas cartas continuam lá.
   - Alguém aceitou: a mão passa a valer o novo valor, quem correu sai da mão e o jogo segue.
 - **Relógio:** são 15 segundos por jogada. Se o tempo acabar, o jogo joga sua carta mais fraca; se era uma
   resposta de truco, você corre.
-- Quem sai da partida no meio não volta pra ela (só assiste). Se sobrar um só, ele leva a partida.
+- Quem sai da partida no meio não volta pra ela (só assiste). Se sobrar um lado só, ele leva a partida.
 
 Tem também **provocações** prontas pra mandar pra mesa e efeitos sonoros (dá pra desligar no botão de som).
 
@@ -81,7 +107,7 @@ app/               o site publicado
   js/ui/           telas e componentes
   css/, assets/    identidade visual "Mesa Acesa"
 tests/             testes do motor, da rede e de ponta a ponta
-docs/              especificação técnica e guia de identidade
+docs/              especificações técnicas e guia de identidade
 ```
 
 ## Limitações conhecidas

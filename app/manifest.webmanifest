@@ -1,7 +1,7 @@
 {
   "name": "Truco Ímpar",
   "short_name": "Truco Ímpar",
-  "description": "Truco paulista online, cada um por si. Sem dupla, sem dó.",
+  "description": "Truco paulista online: 1x1, 2x2 em duplas ou todos contra todos, de 2 a 7 jogadores.",
   "lang": "pt-BR",
   "start_url": "./",
   "scope": "./",
