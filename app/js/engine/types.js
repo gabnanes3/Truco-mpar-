@@ -4,6 +4,10 @@
 // - inside the STATE players are referred to by SEAT (a number: the index into `state.players`);
 // - everything that leaves the engine (actions in, views and events out) refers to players by ID (a string).
 // Cards are always strings, so the type checker tells the three apart.
+//
+// A match is played by TEAMS: `state.teams[seat]` is the team of each seat. Whatever names a winner (a hand,
+// the match) names a team id, because that is who scores. The individual mode is the case where every player
+// is a team of one, so its team ids are simply the seat indices.
 
 /** @typedef {'deal' | 'play' | 'truco' | 'over'} Phase */
 
@@ -21,7 +25,9 @@
 /** @typedef {'ran' | 'removed'} LeaveReason */
 
 /**
- * Stable codes returned by `apply` for actions that are not valid right now.
+ * Stable codes returned by `apply` for actions that are not valid right now. Three of them are about teams:
+ * `raise-twice` (the last accepted raise was your team's), `own-raise` (your team called this one, so it does
+ * not answer) and `already-answered` (you or your partner already answered).
  * @typedef {'bad-action' | 'match-over' | 'wrong-phase' | 'bad-deck' | 'unknown-player' | 'not-your-turn'
  *   | 'card-not-in-hand' | 'raise-at-max' | 'raise-twice' | 'raise-at-match-point' | 'not-in-hand' | 'own-raise'
  *   | 'already-answered' | 'already-removed'} ErrorCode
@@ -76,8 +82,9 @@
  * @typedef {Object} RaiseState
  * @property {number} caller
  * @property {number} value the proposed hand value
- * @property {RaiseAnswer[]} answers secret until resolution. A responder removed from the match stays here
- *   as a runner although it already left the hand.
+ * @property {RaiseAnswer[]} answers secret until resolution, at most one per responding TEAM: the first
+ *   member to answer binds the team. A responder removed from the match stays here as a runner although it
+ *   already left the hand, so a team that was removed can hold one run per seat.
  */
 
 /**
@@ -102,14 +109,14 @@
 /**
  * @typedef {Object} HandResultState
  * @property {number} hand hand number this result belongs to
- * @property {number | null} winner seat; null when nobody scored
- * @property {number} value points given to the winner (0 when nobody scored)
+ * @property {number | null} winnerTeam team id; null when nobody scored
+ * @property {number} value points given to each seat of the winning team (0 when nobody scored)
  * @property {HandReason} reason
  */
 
 /**
  * @typedef {Object} MatchResultState
- * @property {number} winner seat
+ * @property {number} winnerTeam team id
  * @property {MatchReason} reason
  */
 
@@ -119,6 +126,8 @@
  * @typedef {Object} MatchState
  * @property {number} targetScore points that win the match: 6, 9 or 12
  * @property {PlayerState[]} players seats in playing order
+ * @property {number[]} teams team of each seat, aligned with `players`: ids are exactly 0 … k-1 for k >= 2
+ *   teams, and never change during a match. Individual mode is `[0, 1, 2, …]`, one team per player.
  * @property {Phase} phase
  * @property {number} dealer seat that deals the hand in progress; in phase 'deal', the hand about to be dealt
  * @property {number} handNumber hands dealt so far
@@ -180,7 +189,8 @@
  * @typedef {Object} RoundEndedEvent
  * @property {'roundEnded'} type
  * @property {number} round
- * @property {string | null} winner null when the round tied
+ * @property {string | null} winner who played the strongest counting card; null when the round tied
+ * @property {number | null} winnerTeam the team that took the round; null when the round tied
  */
 /**
  * @typedef {Object} TrucoCalledEvent
@@ -198,8 +208,12 @@
  * @typedef {Object} TrucoResolvedEvent
  * @property {'trucoResolved'} type
  * @property {string} caller
- * @property {string[]} accepted in deal order; empty means the caller takes the hand
- * @property {string[]} ran in deal order; includes responders removed while the raise was pending
+ * @property {string[]} accepted every player of a team that accepted, in deal order; empty means the caller's
+ *   team takes the hand
+ * @property {string[]} ran every player of a team that ran, in deal order; includes responders removed while
+ *   the raise was pending
+ * @property {number[]} acceptedTeams the teams that accepted, ascending
+ * @property {number[]} ranTeams the teams that ran, ascending
  * @property {number} value the hand value after the resolution
  */
 /**
@@ -223,14 +237,14 @@
  * @typedef {Object} HandEndedEvent
  * @property {'handEnded'} type
  * @property {number} hand
- * @property {string | null} winner
- * @property {number} value points given to the winner (0 when nobody scored)
+ * @property {number | null} winnerTeam null when nobody scored
+ * @property {number} value points given to each seat of the winning team (0 when nobody scored)
  * @property {HandReason} reason
  */
 /**
  * @typedef {Object} MatchEndedEvent
  * @property {'matchEnded'} type
- * @property {string} winner
+ * @property {number} winnerTeam
  * @property {MatchReason} reason
  */
 /**
@@ -258,14 +272,17 @@
  * @typedef {Object} ViewRound
  * @property {string} leader
  * @property {ViewPlay[]} plays
- * @property {string | null} winner null when the round tied
+ * @property {string | null} winner who played the strongest counting card; null when the round tied
+ * @property {number | null} winnerTeam the team that took the round; null when the round tied
  */
 /**
  * @typedef {Object} ViewRaise
  * @property {string} caller
+ * @property {number} callerTeam the team that called, which does not answer
  * @property {number} value the proposed hand value
- * @property {string[]} waiting players who still have to answer
- * @property {string[]} answered players who already answered (what they answered is not here)
+ * @property {string[]} waiting players whose team still has to answer
+ * @property {string[]} answered players whose team already answered, partners of the answerer included (what
+ *   they answered is not here)
  * @property {boolean} mustAnswer the viewer is in `waiting`
  * @property {boolean | null} myAnswer the viewer's own answer, null if none yet
  */
@@ -295,13 +312,13 @@
 /**
  * @typedef {Object} HandResult
  * @property {number} hand
- * @property {string | null} winner null when nobody scored
- * @property {number} value points given to the winner (0 when nobody scored)
+ * @property {number | null} winnerTeam null when nobody scored
+ * @property {number} value points given to each seat of the winning team (0 when nobody scored)
  * @property {HandReason} reason
  */
 /**
  * @typedef {Object} MatchResult
- * @property {string} winner
+ * @property {number} winnerTeam
  * @property {MatchReason} reason
  */
 /**
@@ -310,7 +327,10 @@
  * @property {number} targetScore points that win the match: 6, 9 or 12
  * @property {Phase} phase
  * @property {ViewPlayer[]} players seats in playing order
+ * @property {string[][]} teams team id → the ids of its players, in seat order. Every player scores for the
+ *   team, so the scores in `players` repeat within a team.
  * @property {string | null} viewer the viewer's id when seated in this match, null for spectators
+ * @property {number | null} yourTeam the viewer's team, null for spectators
  * @property {string} dealer who deals the hand in progress; in phase 'deal', the hand about to be dealt
  * @property {number} handNumber hands dealt so far
  * @property {ViewHand | null} hand null before the first deal

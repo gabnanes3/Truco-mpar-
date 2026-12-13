@@ -2,8 +2,9 @@
 // snapshots read back from storage, so it is deliberately strict and never trusts its input.
 
 import { isCard, manilhaRank } from './cards.js';
+import { activeTeams, aliveTeams } from './queries.js';
 import {
-  HAND_SIZE, LADDER, MAX_PLAYERS, MIN_PLAYERS, TARGET_OPTIONS, decideHand, nextValue, roundWinner,
+  HAND_SIZE, LADDER, MAX_PLAYERS, MIN_PLAYERS, MIN_TEAMS, TARGET_OPTIONS, decideHand, nextValue, roundWinner,
 } from './rules.js';
 
 /** @typedef {import('./types.js').MatchState} MatchState */
@@ -12,7 +13,7 @@ import {
 /** @typedef {import('./types.js').OpenRound} OpenRound */
 
 const DECK_SIZE = 40;
-const STATE_KEYS = ['targetScore', 'players', 'phase', 'dealer', 'handNumber', 'hand', 'lastHand', 'result'];
+const STATE_KEYS = ['targetScore', 'players', 'teams', 'phase', 'dealer', 'handNumber', 'hand', 'lastHand', 'result'];
 const PLAYER_KEYS = ['id', 'name', 'score', 'removed'];
 const HAND_KEYS = [
   'number', 'vira', 'manilha', 'value', 'lastRaiser', 'dealtIn', 'alive', 'cards', 'rounds', 'current', 'turn',
@@ -130,7 +131,14 @@ function shapeProblems(state) {
       && isCount(player.score) && typeof player.removed === 'boolean';
   });
   if (!Array.isArray(players) || !playersOk) return ['players: expected a list of { id, name, score, removed }'];
+  if (players.length < MIN_PLAYERS || players.length > MAX_PLAYERS) {
+    return [`players: a match has ${MIN_PLAYERS} to ${MAX_PLAYERS} seats`];
+  }
   const seats = players.length;
+  // Checked before anything else about the teams: the rest of this module indexes `teams` by seat freely.
+  if (!isTeamList(top.teams, seats)) {
+    return [`teams: expected one team id per seat, the ids being exactly 0 to k-1 for at least ${MIN_TEAMS} teams`];
+  }
 
   /** @type {string[]} */
   const problems = [];
@@ -142,16 +150,29 @@ function shapeProblems(state) {
   if (!isCount(top.handNumber)) problems.push('handNumber: expected a non-negative integer');
   if (top.hand !== null) problems.push(...handShapeProblems(top.hand, seats));
 
-  const lastHand = top.lastHand === null ? null : record(top.lastHand, ['hand', 'winner', 'value', 'reason']);
-  if (top.lastHand !== null && (lastHand === null || !isCount(lastHand.hand) || !isSeatOrNull(lastHand.winner, seats)
+  const teamCount = new Set(top.teams).size;
+  const lastHand = top.lastHand === null ? null : record(top.lastHand, ['hand', 'winnerTeam', 'value', 'reason']);
+  if (top.lastHand !== null && (lastHand === null || !isCount(lastHand.hand)
+    || !isSeatOrNull(lastHand.winnerTeam, teamCount)
     || !isCount(lastHand.value) || !isOneOf(lastHand.reason, HAND_REASONS))) {
-    problems.push('lastHand: expected null or { hand, winner, value, reason }');
+    problems.push('lastHand: expected null or { hand, winnerTeam, value, reason }');
   }
-  const result = top.result === null ? null : record(top.result, ['winner', 'reason']);
-  if (top.result !== null && (result === null || !isSeat(result.winner, seats) || !isOneOf(result.reason, MATCH_REASONS))) {
-    problems.push('result: expected null or { winner, reason }');
+  const result = top.result === null ? null : record(top.result, ['winnerTeam', 'reason']);
+  if (top.result !== null && (result === null || !isSeat(result.winnerTeam, teamCount) || !isOneOf(result.reason, MATCH_REASONS))) {
+    problems.push('result: expected null or { winnerTeam, reason }');
   }
   return problems;
+}
+
+/**
+ * @param {unknown} teams
+ * @param {number} seats
+ * @returns {teams is number[]} whether it gives each seat a team, ids exactly 0 … k-1 for at least two teams
+ */
+function isTeamList(teams, seats) {
+  if (!Array.isArray(teams) || teams.length !== seats) return false;
+  const distinct = new Set(teams).size;
+  return distinct >= MIN_TEAMS && teams.every((team) => isSeat(team, distinct));
 }
 
 /**
@@ -226,34 +247,37 @@ function matchProblems(state) {
   const { players, phase, hand, lastHand, result, targetScore } = state;
   // The highest reachable score: one point short of the target, then a hand at the top of the ladder.
   const maxScore = targetScore - 1 + LADDER[LADDER.length - 1];
-  const active = players.filter((player) => !player.removed).length;
+  const active = activeTeams(state);
   const playing = phase === 'play' || phase === 'truco';
 
-  if (players.length < MIN_PLAYERS || players.length > MAX_PLAYERS) {
-    problems.push(`players: a match has ${MIN_PLAYERS} to ${MAX_PLAYERS} seats`);
-  }
   if (players.some((player) => player.id === '') || new Set(players.map((player) => player.id)).size !== players.length) {
     problems.push('players: ids must be non-empty and distinct');
   }
   if (players.some((player) => player.score > maxScore)) problems.push(`players: no score can exceed ${maxScore}`);
+  // Scores live on the seats but belong to the team, and a team is forfeited as a whole (2.7).
+  players.forEach((player, seat) => {
+    const first = players[state.teams.indexOf(state.teams[seat])];
+    if (player.score !== first.score) problems.push(`players[${seat}]: every player of a team holds the team score`);
+    if (player.removed !== first.removed) problems.push(`players[${seat}]: a team is removed as a whole`);
+  });
 
   if ((phase === 'over') !== (result !== null)) {
     problems.push('result: must be set exactly when the match is over');
   } else if (result === null) {
-    if (active < MIN_PLAYERS) problems.push('players: a running match needs 2 players who were not removed');
+    if (active.length < MIN_TEAMS) problems.push('teams: a running match needs two teams that were not removed');
     if (players.some((player) => player.score >= targetScore)) {
       problems.push('players: a running match cannot have a score at the target');
     }
   } else if (result.reason === 'abandon') {
-    if (active !== 1 || players[result.winner].removed) {
-      problems.push('result: an abandoned match is won by the only player left');
+    if (active.length !== 1 || active[0] !== result.winnerTeam) {
+      problems.push('result: an abandoned match is won by the only team left');
     }
   } else {
-    if (active < MIN_PLAYERS) problems.push('result: with a single player left the reason must be abandon');
-    if (players.some((player, seat) => (player.score >= targetScore) !== (seat === result.winner))) {
+    if (active.length < MIN_TEAMS) problems.push('result: with a single team left the reason must be abandon');
+    if (players.some((player, seat) => (player.score >= targetScore) !== (state.teams[seat] === result.winnerTeam))) {
       problems.push('result: the winner, and nobody else, must have reached the target score');
     }
-    if (lastHand === null || lastHand.winner !== result.winner) {
+    if (lastHand === null || lastHand.winnerTeam !== result.winnerTeam) {
       problems.push('result: a match won by score ends with a hand won by the match winner');
     }
   }
@@ -268,7 +292,7 @@ function matchProblems(state) {
     problems.push('lastHand: must describe the most recently finished hand');
   }
   if (lastHand !== null) {
-    const scored = lastHand.winner !== null;
+    const scored = lastHand.winnerTeam !== null;
     const valueOk = scored ? LADDER.includes(lastHand.value) : lastHand.value === 0;
     if (scored === (lastHand.reason === 'allTied') || !valueOk) {
       problems.push('lastHand: winner, value and reason disagree');
@@ -338,7 +362,7 @@ function handProblems(state, hand) {
     if (!alive.every((seat) => counting.includes(seat))) {
       problems.push(`${label}.plays: everyone still in the hand must have a counting card`);
     }
-    if (round.winner !== roundWinner(round.plays, hand.manilha)) {
+    if (round.winner !== roundWinner(round.plays, hand.manilha, state.teams)) {
       problems.push(`${label}.winner: does not match the cards played`);
     }
     eligible = counting;
@@ -379,9 +403,9 @@ function liveHandProblems(state, hand) {
   const problems = [];
   const seats = state.players.length;
   const { dealtIn, alive, current, raise } = hand;
-  const winners = hand.rounds.map((round) => round.winner);
+  const winners = winnerTeams(state, hand);
 
-  if (alive.length < MIN_PLAYERS) problems.push('hand.alive: a hand in progress has at least 2 players');
+  if (aliveTeams(state, hand).length < MIN_TEAMS) problems.push('hand.alive: a hand in progress has at least two teams');
   if (alive.some((seat) => state.players[seat].removed)) problems.push('hand.alive: removed players cannot be in the hand');
   if (dealtIn[dealtIn.length - 1] !== state.dealer) problems.push('dealer: must be the last seat dealt in');
 
@@ -397,7 +421,7 @@ function liveHandProblems(state, hand) {
 
   if (state.phase === 'play') {
     if (raise !== null) problems.push('hand.raise: a raise can only be pending in the truco phase');
-    if (decideHand(alive, winners) !== null) problems.push('hand: already decided but still being played');
+    if (decideHand(aliveTeams(state, hand), winners) !== null) problems.push('hand: already decided but still being played');
   } else if (raise === null) {
     problems.push('hand.raise: the truco phase needs a pending raise');
   } else {
@@ -416,31 +440,48 @@ function raiseProblems(state, hand, raise) {
   /** @type {string[]} */
   const problems = [];
   const { alive, dealtIn } = hand;
+  const { teams } = state;
   const answered = raise.answers.map((answer) => answer.seat);
-  // Responders removed from the match while the raise is pending: out of the hand, counted as runners.
+  const callerTeam = teams[raise.caller];
+  // Responders removed from the match while the raise is pending: out of the hand, counted as runners. Their
+  // team can hold one answer per seat; the teams still in the hand answer exactly once (2.6).
   const departed = raise.answers.filter((answer) => !alive.includes(answer.seat));
+  const standing = answered.filter((seat) => alive.includes(seat));
+  const settled = new Set(answered.map((seat) => teams[seat]));
 
   if (raise.caller !== hand.turn) problems.push('hand.raise.caller: must be the player whose turn it is');
   if (raise.value !== nextValue(hand.value)) problems.push('hand.raise.value: must be the next step of the ladder');
-  if (raise.caller === hand.lastRaiser) problems.push('hand.raise.caller: nobody raises twice in a row');
+  if (hand.lastRaiser !== null && teams[hand.lastRaiser] === callerTeam) {
+    problems.push('hand.raise.caller: nobody raises twice in a row');
+  }
   if (state.players[raise.caller].score === state.targetScore - 1) {
     problems.push('hand.raise.caller: nobody raises one point short of the target');
   }
-  if (new Set(answered).size !== answered.length || answered.includes(raise.caller)
-    || !answered.every((seat) => dealtIn.includes(seat))) {
+  if (new Set(answered).size !== answered.length || answered.some((seat) => teams[seat] === callerTeam)
+    || !answered.every((seat) => dealtIn.includes(seat))
+    || new Set(standing.map((seat) => teams[seat])).size !== standing.length) {
     problems.push('hand.raise.answers: expected at most one answer per responder');
   }
   if (departed.some((answer) => answer.accept || !state.players[answer.seat].removed)) {
     problems.push('hand.raise.answers: only removed players answer from outside the hand, and they run');
   }
-  if (alive.every((seat) => seat === raise.caller || answered.includes(seat))) {
+  if (alive.every((seat) => teams[seat] === callerTeam || settled.has(teams[seat]))) {
     problems.push('hand.raise: every answer is in but the raise was not resolved');
   }
-  const aliveAtCall = [...alive, ...departed.map((answer) => answer.seat)];
-  if (decideHand(aliveAtCall, hand.rounds.map((round) => round.winner)) !== null) {
+  const teamsAtCall = [...new Set([...aliveTeams(state, hand), ...departed.map((answer) => teams[answer.seat])])];
+  if (decideHand(teamsAtCall, winnerTeams(state, hand)) !== null) {
     problems.push('hand: was already decided when the raise was called');
   }
   return problems;
+}
+
+/**
+ * @param {MatchState} state
+ * @param {HandState} hand
+ * @returns {(number | null)[]} the team that won each completed round, null for a round that tied
+ */
+function winnerTeams(state, hand) {
+  return hand.rounds.map((round) => (round.winner === null ? null : state.teams[round.winner]));
 }
 
 /**
@@ -457,12 +498,12 @@ function finishedHandProblems(state, hand) {
   // A missing or mismatched lastHand was already reported by the match checks.
   if (lastHand === null || lastHand.hand !== hand.number) return problems;
 
-  if (lastHand.winner !== null && lastHand.value !== hand.value) {
+  if (lastHand.winnerTeam !== null && lastHand.value !== hand.value) {
     problems.push('lastHand.value: must be the value the hand ended with');
   }
-  const verdict = decideHand(hand.alive, hand.rounds.map((round) => round.winner));
+  const verdict = decideHand(aliveTeams(state, hand), winnerTeams(state, hand));
   const expectedReason = lastHand.reason === 'allRan' ? 'lastStanding' : lastHand.reason;
-  if (verdict === null || verdict.winner !== lastHand.winner || verdict.reason !== expectedReason) {
+  if (verdict === null || verdict.winnerTeam !== lastHand.winnerTeam || verdict.reason !== expectedReason) {
     problems.push('lastHand: does not match how the hand ended');
   }
   return problems;

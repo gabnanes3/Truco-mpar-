@@ -7,7 +7,10 @@ import { viewFor } from '../../app/js/engine/game.js';
 import { Table, cardsIn, jsonCopy } from './helpers.js';
 
 const FOUR = { a: '3o 3e 4c', b: '4o 4e 5c', c: '5o 5e 6c', d: '6o 6e Jc' };
-const VIEW_KEYS = ['targetScore', 'phase', 'players', 'viewer', 'dealer', 'handNumber', 'hand', 'lastHand', 'result'];
+const VIEW_KEYS = [
+  'targetScore', 'phase', 'players', 'teams', 'viewer', 'yourTeam', 'dealer', 'handNumber', 'hand', 'lastHand',
+  'result',
+];
 const HAND_KEYS = [
   'number', 'vira', 'manilha', 'value', 'nextValue', 'lastRaiser', 'turn', 'leader', 'rounds', 'plays', 'dealtIn',
   'alive', 'ran', 'cardCounts', 'myCards', 'canRaise', 'raise',
@@ -24,7 +27,9 @@ describe('viewFor', () => {
         { id: 'b', name: 'B', score: 0, removed: false },
         { id: 'c', name: 'C', score: 0, removed: false },
       ],
+      teams: [['a'], ['b'], ['c']],
       viewer: 'a',
+      yourTeam: 0,
       dealer: 'b',
       handNumber: 0,
       hand: null,
@@ -51,7 +56,9 @@ describe('viewFor', () => {
         { id: 'c', name: 'C', score: 5, removed: false },
         { id: 'd', name: 'D', score: 1, removed: false },
       ],
+      teams: [['a'], ['b'], ['c'], ['d']],
       viewer: 'b',
+      yourTeam: 1,
       dealer: 'd',
       handNumber: 1,
       hand: {
@@ -66,6 +73,7 @@ describe('viewFor', () => {
         rounds: [{
           leader: 'a',
           winner: 'a',
+          winnerTeam: 0,
           plays: [
             { playerId: 'a', card: '3o', voided: false },
             { playerId: 'b', card: '4o', voided: false },
@@ -123,7 +131,7 @@ describe('viewFor', () => {
     assert.deepEqual(spectator.hand?.myCards, []);
     assert.equal(spectator.hand?.canRaise, false);
     assert.deepEqual(spectator.hand?.raise, {
-      caller: 'a', value: 3, waiting: ['b', 'c', 'd'], answered: [], mustAnswer: false, myAnswer: null,
+      caller: 'a', callerTeam: 0, value: 3, waiting: ['b', 'c', 'd'], answered: [], mustAnswer: false, myAnswer: null,
     });
     assert.deepEqual(table.view('stranger'), spectator);
     assert.deepEqual(table.view(''), spectator);
@@ -137,7 +145,8 @@ describe('viewFor', () => {
       const view = table.view(viewer);
       assert.deepEqual(Object.keys(view), VIEW_KEYS);
       assert.deepEqual(Object.keys(view.hand ?? {}), HAND_KEYS);
-      assert.deepEqual(Object.keys(view.hand?.raise ?? {}), ['caller', 'value', 'waiting', 'answered', 'mustAnswer', 'myAnswer']);
+      assert.deepEqual(Object.keys(view.hand?.raise ?? {}),
+        ['caller', 'callerTeam', 'value', 'waiting', 'answered', 'mustAnswer', 'myAnswer']);
     }
   });
 
@@ -149,7 +158,7 @@ describe('viewFor', () => {
     assert.equal(view.phase, 'deal');
     assert.equal(view.dealer, 'a', 'the dealer shown is already the one of the coming hand');
     assert.equal(view.handNumber, 1);
-    assert.deepEqual(view.lastHand, { hand: 1, winner: 'a', value: 1, reason: 'rounds' });
+    assert.deepEqual(view.lastHand, { hand: 1, winnerTeam: 0, value: 1, reason: 'rounds' });
     assert.equal(view.players[0].score, 1);
     assert.equal(view.hand?.number, 1);
     assert.equal(view.hand?.rounds.length, 2);
@@ -161,7 +170,7 @@ describe('viewFor', () => {
 
     // During the next hand the previous result is still there for whoever reconnects.
     table.deal({ b: '4o 4e 5c', c: '5o 5e 6c', d: '6o 6e Jc', a: '3o 3e 4c' });
-    assert.deepEqual(table.view('c').lastHand, { hand: 1, winner: 'a', value: 1, reason: 'rounds' });
+    assert.deepEqual(table.view('c').lastHand, { hand: 1, winnerTeam: 0, value: 1, reason: 'rounds' });
     assert.equal(table.view('c').hand?.number, 2);
     assert.equal(table.view('c').hand?.turn, 'b');
   });
@@ -174,8 +183,8 @@ describe('viewFor', () => {
     for (const viewer of ['a', 'd', null]) {
       const view = table.view(viewer);
       assert.equal(view.phase, 'over');
-      assert.deepEqual(view.result, { winner: 'a', reason: 'score' });
-      assert.deepEqual(view.lastHand, { hand: 1, winner: 'a', value: 1, reason: 'rounds' });
+      assert.deepEqual(view.result, { winnerTeam: 0, reason: 'score' });
+      assert.deepEqual(view.lastHand, { hand: 1, winnerTeam: 0, value: 1, reason: 'rounds' });
       assert.equal(view.players[0].score, 12);
     }
   });

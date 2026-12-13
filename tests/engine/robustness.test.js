@@ -376,6 +376,8 @@ describe('player ids', () => {
       caller: '__proto__',
       accepted: ['constructor', 'toString'],
       ran: ['hasOwnProperty', '0', 'length', 'jogador com espaço ✓'],
+      acceptedTeams: [1, 2],
+      ranTeams: [3, 4, 5, 6],
       value: 3,
     });
     assert.deepEqual(table.hand().alive, ['__proto__', 'constructor', 'toString']);

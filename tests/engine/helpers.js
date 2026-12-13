@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict';
 import { fullDeck, isCard } from '../../app/js/engine/cards.js';
-import { apply, checkInvariants, createMatch, viewFor } from '../../app/js/engine/game.js';
+import { apply, checkInvariants, createMatch, pendingPlayers, viewFor } from '../../app/js/engine/game.js';
 
 /** @typedef {import('../../app/js/engine/types.js').MatchState} MatchState */
 /** @typedef {import('../../app/js/engine/types.js').HandState} HandState */
@@ -159,16 +159,18 @@ export function assertHealthy(state) {
 export class Table {
   /**
    * @param {string[]} ids player ids in seat order; names are the ids in upper case
-   * @param {{ dealer?: string, targetScore?: number }} [opts] first dealer (by default the last seat, so the
-   *   first seat leads) and the match target (12 by default)
+   * @param {{ dealer?: string, targetScore?: number, teams?: number[] }} [opts] first dealer (by default the
+   *   last seat, so the first seat leads), the match target (12 by default) and the teams (one per player by
+   *   default, which is the individual mode)
    */
   constructor(ids, opts = {}) {
     const dealerIndex = opts.dealer === undefined ? ids.length - 1 : ids.indexOf(opts.dealer);
     /** @type {MatchState} */
-    this.state = deepFreeze(createMatch(
-      ids.map((id) => ({ id, name: id.toUpperCase() })),
-      opts.targetScore === undefined ? { dealerIndex } : { dealerIndex, targetScore: opts.targetScore },
-    ));
+    this.state = deepFreeze(createMatch(ids.map((id) => ({ id, name: id.toUpperCase() })), {
+      dealerIndex,
+      ...(opts.targetScore === undefined ? {} : { targetScore: opts.targetScore }),
+      ...(opts.teams === undefined ? {} : { teams: opts.teams }),
+    }));
     /** @type {EngineEvent[]} events produced by the last successful action */
     this.events = [];
     assertHealthy(this.state);
@@ -254,16 +256,27 @@ export class Table {
   }
 
   /**
-   * The fastest complete hand: deals, then the first player raises and everybody else runs.
-   * @returns {string} the id of the player who took the hand (1 point)
+   * The fastest complete hand: deals, then the first player raises and every other team runs.
+   * @returns {string} the id of the player whose team took the hand (1 point)
    */
   quickHand() {
     this.do({ type: 'deal', deck: fullDeck() });
     const caller = this.hand().turn;
     if (caller === null) assert.fail('nobody to play after the deal');
     this.truco(caller);
-    this.run(...this.hand().alive.filter((playerId) => playerId !== caller));
+    // One answer binds a team, so answering for whoever is still pending runs every other team exactly once.
+    while (this.state.phase === 'truco') this.run(pendingPlayers(this.state)[0]);
     return caller;
+  }
+
+  /**
+   * @param {string} playerId
+   * @returns {number} the team the player plays for
+   */
+  team(playerId) {
+    const seat = this.state.players.findIndex((player) => player.id === playerId);
+    if (seat === -1) assert.fail(`no player ${playerId}`);
+    return this.state.teams[seat];
   }
 
   /**
@@ -304,13 +317,18 @@ export class Table {
   }
 
   /**
-   * Replaces the scores, to set a scene without playing dozens of hands.
+   * Replaces the scores, to set a scene without playing dozens of hands. A score given for a player is the
+   * score of the whole team, as the engine keeps it.
    * @param {Record<string, number>} scores
    */
   setScores(scores) {
     const copy = jsonCopy(this.state);
-    for (const player of copy.players) {
-      if (player.id in scores) player.score = scores[player.id];
+    for (const [id, score] of Object.entries(scores)) {
+      const seat = copy.players.findIndex((player) => player.id === id);
+      if (seat === -1) assert.fail(`no player ${id}`);
+      copy.players.forEach((player, other) => {
+        if (copy.teams[other] === copy.teams[seat]) player.score = score;
+      });
     }
     assertHealthy(copy);
     this.state = deepFreeze(copy);

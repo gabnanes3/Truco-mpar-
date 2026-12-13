@@ -23,12 +23,13 @@ describe('a round', () => {
 
     assert.deepEqual(table.play('c', '5o'), [
       { type: 'cardPlayed', playerId: 'c', card: '5o', round: 0 },
-      { type: 'roundEnded', round: 0, winner: 'b' },
+      { type: 'roundEnded', round: 0, winner: 'b', winnerTeam: 1 },
     ]);
     const hand = table.hand();
     assert.deepEqual(hand.rounds, [{
       leader: 'a',
       winner: 'b',
+      winnerTeam: 1,
       plays: [
         { playerId: 'a', card: '4o', voided: false },
         { playerId: 'b', card: '3o', voided: false },
@@ -81,13 +82,13 @@ describe('who takes the hand (2.1)', () => {
     table.plays('a 3e', 'b 4e');
     assert.deepEqual(table.play('c', '5e'), [
       { type: 'cardPlayed', playerId: 'c', card: '5e', round: 1 },
-      { type: 'roundEnded', round: 1, winner: 'a' },
-      { type: 'handEnded', hand: 1, winner: 'a', value: 1, reason: 'rounds' },
+      { type: 'roundEnded', round: 1, winner: 'a', winnerTeam: 0 },
+      { type: 'handEnded', hand: 1, winnerTeam: 0, value: 1, reason: 'rounds' },
     ]);
 
     assert.equal(table.state.phase, 'deal');
     assert.deepEqual([table.score('a'), table.score('b'), table.score('c')], [1, 0, 0]);
-    assert.deepEqual(table.view(null).lastHand, { hand: 1, winner: 'a', value: 1, reason: 'rounds' });
+    assert.deepEqual(table.view(null).lastHand, { hand: 1, winnerTeam: 0, value: 1, reason: 'rounds' });
     assert.deepEqual(pendingPlayers(table.state), []);
     // The finished hand stays on display until the next deal: no third round was played.
     const hand = table.hand('a');
@@ -107,7 +108,7 @@ describe('who takes the hand (2.1)', () => {
     assert.equal(table.event('roundEnded').winner, null);
     assert.equal(table.state.phase, 'play');
     table.plays('a 4e', 'b 5e', 'c 6c');
-    assert.deepEqual(table.event('handEnded'), { type: 'handEnded', hand: 1, winner: 'c', value: 1, reason: 'rounds' });
+    assert.deepEqual(table.event('handEnded'), { type: 'handEnded', hand: 1, winnerTeam: 2, value: 1, reason: 'rounds' });
     assert.equal(table.hand().rounds.length, 2);
   });
 
@@ -116,7 +117,7 @@ describe('who takes the hand (2.1)', () => {
     table.deal({ a: '3o 4e 4c', b: '4o 2e 5c', c: '5o 2c 6c' });
     table.plays('a 3o', 'b 4o', 'c 5o', 'a 4e', 'b 2e', 'c 2c');
     assert.equal(table.event('roundEnded').winner, null);
-    assert.deepEqual(table.event('handEnded'), { type: 'handEnded', hand: 1, winner: 'a', value: 1, reason: 'rounds' });
+    assert.deepEqual(table.event('handEnded'), { type: 'handEnded', hand: 1, winnerTeam: 0, value: 1, reason: 'rounds' });
   });
 
   it('three different winners → the winner of the first round', () => {
@@ -130,7 +131,7 @@ describe('who takes the hand (2.1)', () => {
     assert.equal(table.hand().leader, 'b');
     table.plays('b 4p', 'c 3c', 'a 4c');
     assert.equal(table.event('roundEnded').winner, 'c');
-    assert.deepEqual(table.event('handEnded'), { type: 'handEnded', hand: 1, winner: 'a', value: 1, reason: 'rounds' });
+    assert.deepEqual(table.event('handEnded'), { type: 'handEnded', hand: 1, winnerTeam: 0, value: 1, reason: 'rounds' });
     assert.deepEqual([table.score('a'), table.score('b'), table.score('c')], [1, 0, 0]);
     assert.deepEqual(table.hand().rounds.map((round) => round.winner), ['a', 'b', 'c']);
   });
@@ -140,19 +141,19 @@ describe('who takes the hand (2.1)', () => {
     table.deal({ a: '3o 4e 2c', b: '6o 3e 2p', c: '5o 5e 4c' });
     table.plays('a 3o', 'b 6o', 'c 5o', 'a 4e', 'b 3e', 'c 5e', 'b 2p', 'c 4c', 'a 2c');
     assert.equal(table.event('roundEnded').winner, null);
-    assert.equal(table.event('handEnded').winner, 'a');
+    assert.equal(table.event('handEnded').winnerTeam, 0);
   });
 
   it('one round each → whoever takes the third', () => {
     const second = new Table(['a', 'b', 'c']);
     second.deal({ a: '3o 4e 4c', b: '6o 3e 3c', c: '5o 5e 5c' });
     second.plays('a 3o', 'b 6o', 'c 5o', 'a 4e', 'b 3e', 'c 5e', 'b 3c', 'c 5c', 'a 4c');
-    assert.equal(second.event('handEnded').winner, 'b');
+    assert.equal(second.event('handEnded').winnerTeam, 1);
 
     const first = new Table(['a', 'b', 'c']);
     first.deal({ a: '3o 4e 3c', b: '6o 3e 4p', c: '5o 5e 5c' });
     first.plays('a 3o', 'b 6o', 'c 5o', 'a 4e', 'b 3e', 'c 5e', 'b 4p', 'c 5c', 'a 3c');
-    assert.equal(first.event('handEnded').winner, 'a');
+    assert.equal(first.event('handEnded').winnerTeam, 0);
   });
 
   it('two ties → whoever takes the third', () => {
@@ -161,7 +162,7 @@ describe('who takes the hand (2.1)', () => {
     table.plays('a 3o', 'b 3e', 'c 4o', 'a 2o', 'b 2e', 'c 4e');
     assert.equal(table.state.phase, 'play', 'two ties: the hand goes on');
     table.plays('a 4c', 'b 5c', 'c 6c');
-    assert.deepEqual(table.event('handEnded'), { type: 'handEnded', hand: 1, winner: 'c', value: 1, reason: 'rounds' });
+    assert.deepEqual(table.event('handEnded'), { type: 'handEnded', hand: 1, winnerTeam: 2, value: 1, reason: 'rounds' });
   });
 
   it('three ties → nobody scores, and the match simply goes on', () => {
@@ -170,11 +171,11 @@ describe('who takes the hand (2.1)', () => {
     table.plays('a 3o', 'b 3e', 'c 4o', 'a 2o', 'b 2e', 'c 4e', 'a Ao', 'b Ae');
     assert.deepEqual(table.play('c', '4c'), [
       { type: 'cardPlayed', playerId: 'c', card: '4c', round: 2 },
-      { type: 'roundEnded', round: 2, winner: null },
-      { type: 'handEnded', hand: 1, winner: null, value: 0, reason: 'allTied' },
+      { type: 'roundEnded', round: 2, winner: null, winnerTeam: null },
+      { type: 'handEnded', hand: 1, winnerTeam: null, value: 0, reason: 'allTied' },
     ]);
     assert.deepEqual([table.score('a'), table.score('b'), table.score('c')], [0, 0, 0]);
-    assert.deepEqual(table.view(null).lastHand, { hand: 1, winner: null, value: 0, reason: 'allTied' });
+    assert.deepEqual(table.view(null).lastHand, { hand: 1, winnerTeam: null, value: 0, reason: 'allTied' });
     assert.equal(table.state.phase, 'deal');
     assert.equal(table.view(null).dealer, 'a');
 
@@ -199,7 +200,7 @@ describe('who takes the hand (2.1)', () => {
     table.truco('a');
     table.accept('b');
     table.plays('a 3o', 'b 3e', 'a 2o', 'b 2e', 'a Ao', 'b Ae');
-    assert.deepEqual(table.event('handEnded'), { type: 'handEnded', hand: 1, winner: null, value: 0, reason: 'allTied' });
+    assert.deepEqual(table.event('handEnded'), { type: 'handEnded', hand: 1, winnerTeam: null, value: 0, reason: 'allTied' });
     assert.deepEqual([table.score('a'), table.score('b')], [0, 0]);
   });
 });
@@ -219,7 +220,7 @@ describe('rounds won by a player who left the hand', () => {
     table.plays('b 3e', 'c 5e');
     // ...and b, taking the second, wins exactly as after a tied first round.
     assert.equal(table.event('roundEnded').winner, 'b');
-    assert.deepEqual(table.event('handEnded'), { type: 'handEnded', hand: 1, winner: 'b', value: 3, reason: 'rounds' });
+    assert.deepEqual(table.event('handEnded'), { type: 'handEnded', hand: 1, winnerTeam: 1, value: 3, reason: 'rounds' });
     assert.deepEqual([table.score('a'), table.score('b'), table.score('c')], [0, 3, 0]);
   });
 
@@ -232,9 +233,9 @@ describe('rounds won by a player who left the hand', () => {
     // One round for a, one for b. When a runs, only b's round still counts.
     assert.deepEqual(table.do({ type: 'respond', playerId: 'a', accept: false }), [
       { type: 'trucoAnswered', playerId: 'a' },
-      { type: 'trucoResolved', caller: 'c', accepted: ['b'], ran: ['a'], value: 3 },
+      { type: 'trucoResolved', caller: 'c', accepted: ['b'], ran: ['a'], acceptedTeams: [1], ranTeams: [0], value: 3 },
       { type: 'playerLeftHand', playerId: 'a', reason: 'ran' },
-      { type: 'handEnded', hand: 1, winner: 'b', value: 3, reason: 'rounds' },
+      { type: 'handEnded', hand: 1, winnerTeam: 1, value: 3, reason: 'rounds' },
     ]);
     assert.equal(table.score('b'), 3);
     assert.equal(table.hand().rounds.length, 2, 'the third round was never finished');
@@ -252,7 +253,7 @@ describe('rounds won by a player who left the hand', () => {
     assert.equal(table.state.phase, 'play');
     assert.deepEqual(table.hand().alive, ['c', 'd']);
     table.plays('c Kc', 'd Ke');
-    assert.deepEqual(table.event('handEnded'), { type: 'handEnded', hand: 1, winner: null, value: 0, reason: 'allTied' });
+    assert.deepEqual(table.event('handEnded'), { type: 'handEnded', hand: 1, winnerTeam: null, value: 0, reason: 'allTied' });
     assert.deepEqual(['a', 'b', 'c', 'd'].map((id) => table.score(id)), [0, 0, 0, 0]);
   });
 
@@ -297,7 +298,7 @@ describe('who leads the next round', () => {
     assert.equal(table.hand().leader, 'b');
     assert.equal(table.hand().turn, 'b');
     table.plays('b 5e', 'c 6e', 'd 2e');
-    assert.deepEqual(table.event('handEnded'), { type: 'handEnded', hand: 1, winner: 'd', value: 3, reason: 'rounds' });
+    assert.deepEqual(table.event('handEnded'), { type: 'handEnded', hand: 1, winnerTeam: 3, value: 3, reason: 'rounds' });
   });
 
   it('after a tie whose leader was removed, the next player in seat order, wrapping around', () => {
@@ -344,7 +345,7 @@ describe('who leads after a tie when the tied round was led by a previous winner
     assert.equal(table.hand().leader, 'd');
     assert.equal(table.hand().turn, 'd');
     table.plays('d 5c', 'a 5e', 'b 6e');
-    assert.deepEqual(table.event('handEnded'), { type: 'handEnded', hand: 1, winner: 'b', value: 3, reason: 'rounds' });
+    assert.deepEqual(table.event('handEnded'), { type: 'handEnded', hand: 1, winnerTeam: 1, value: 3, reason: 'rounds' });
   });
 });
 
@@ -361,7 +362,7 @@ describe('whose turn it is when players leave', () => {
     assert.equal(table.hand().turn, 'a', 'e ran: the turn jumps over that seat');
     assert.deepEqual(table.play('a', 'Jo'), [
       { type: 'cardPlayed', playerId: 'a', card: 'Jo', round: 0 },
-      { type: 'roundEnded', round: 0, winner: 'a' },
+      { type: 'roundEnded', round: 0, winner: 'a', winnerTeam: 0 },
     ]);
     // Second round, led by a: b is out, so the order is a, c, d.
     const order = [];
@@ -371,6 +372,6 @@ describe('whose turn it is when players leave', () => {
       table.play(turn, card);
     }
     assert.deepEqual(order, ['a', 'c', 'd']);
-    assert.deepEqual(table.event('handEnded'), { type: 'handEnded', hand: 1, winner: 'a', value: 3, reason: 'rounds' });
+    assert.deepEqual(table.event('handEnded'), { type: 'handEnded', hand: 1, winnerTeam: 0, value: 3, reason: 'rounds' });
   });
 });

@@ -1,6 +1,6 @@
 // What one client may know about a match. The state never leaves the host; views do.
 
-import { idOrNull, pendingSeats, raiseOffer, seatOf } from './queries.js';
+import { idOrNull, pendingSeats, raiseOffer, seatOf, teamOf, teamOrNull } from './queries.js';
 import { nextValue } from './rules.js';
 
 /** @typedef {import('./types.js').MatchState} MatchState */
@@ -25,18 +25,34 @@ export function viewFor(state, viewerId) {
     targetScore: state.targetScore,
     phase: state.phase,
     players: state.players.map(({ id, name, score, removed }) => ({ id, name, score, removed })),
+    teams: teamsView(state),
     viewer: viewer === -1 ? null : state.players[viewer].id,
+    yourTeam: viewer === -1 ? null : teamOf(state, viewer),
     dealer: state.players[state.dealer].id,
     handNumber: state.handNumber,
     hand: hand === null ? null : handView(state, hand, viewer),
     lastHand: lastHand === null ? null : {
       hand: lastHand.hand,
-      winner: idOrNull(state, lastHand.winner),
+      winnerTeam: lastHand.winnerTeam,
       value: lastHand.value,
       reason: lastHand.reason,
     },
-    result: result === null ? null : { winner: state.players[result.winner].id, reason: result.reason },
+    result: result === null ? null : { winnerTeam: result.winnerTeam, reason: result.reason },
   };
+}
+
+/**
+ * @param {MatchState} state
+ * @returns {string[][]} team id → the ids of its players, in seat order
+ */
+function teamsView(state) {
+  /** @type {string[][]} */
+  const teams = [];
+  state.players.forEach((player, seat) => {
+    const team = state.teams[seat];
+    teams[team] = [...(teams[team] ?? []), player.id];
+  });
+  return teams;
 }
 
 /**
@@ -67,6 +83,7 @@ function handView(state, hand, viewer) {
       leader: idOf(round.leader),
       plays: round.plays.map(playView),
       winner: idOrNull(state, round.winner),
+      winnerTeam: teamOrNull(state, round.winner),
     })),
     plays: current === null ? [] : current.plays.map(playView),
     dealtIn: hand.dealtIn.map(idOf),
@@ -91,12 +108,15 @@ function raiseView(state, hand, viewer) {
   /** @param {number} seat */
   const idOf = (seat) => state.players[seat].id;
   const waiting = pendingSeats(state);
+  const callerTeam = teamOf(state, raise.caller);
+  // Only the viewer's own answer: a partner's answer stays secret until the raise is resolved, like any other.
   const own = raise.answers.find((answer) => answer.seat === viewer);
   return {
     caller: idOf(raise.caller),
+    callerTeam,
     value: raise.value,
     waiting: waiting.map(idOf),
-    answered: hand.alive.filter((seat) => seat !== raise.caller && !waiting.includes(seat)).map(idOf),
+    answered: hand.alive.filter((seat) => teamOf(state, seat) !== callerTeam && !waiting.includes(seat)).map(idOf),
     mustAnswer: waiting.includes(viewer),
     myAnswer: own === undefined ? null : own.accept,
   };

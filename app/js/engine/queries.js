@@ -36,6 +36,58 @@ export function idOrNull(state, seat) {
 
 /**
  * @param {MatchState} state
+ * @param {number} seat
+ * @returns {number} the team the seat plays for
+ */
+export function teamOf(state, seat) {
+  return state.teams[seat];
+}
+
+/**
+ * @param {MatchState} state
+ * @param {number | null} seat
+ * @returns {number | null}
+ */
+export function teamOrNull(state, seat) {
+  return seat === null ? null : state.teams[seat];
+}
+
+/**
+ * @param {MatchState} state
+ * @param {number} team
+ * @returns {number[]} the seats of that team, ascending
+ */
+export function seatsOfTeam(state, team) {
+  return state.teams.flatMap((other, seat) => (other === team ? [seat] : []));
+}
+
+/**
+ * @param {MatchState} state
+ * @returns {number[]} the teams with at least one seat that was not removed, ascending
+ */
+export function activeTeams(state) {
+  return distinctTeams(state.teams.filter((_, seat) => !state.players[seat].removed));
+}
+
+/**
+ * @param {MatchState} state
+ * @param {HandState} hand
+ * @returns {number[]} the teams with at least one seat still in the hand, ascending
+ */
+export function aliveTeams(state, hand) {
+  return distinctTeams(hand.alive.map((seat) => state.teams[seat]));
+}
+
+/**
+ * @param {readonly number[]} teams
+ * @returns {number[]} the distinct ids, ascending
+ */
+function distinctTeams(teams) {
+  return [...new Set(teams)].sort((one, other) => one - other);
+}
+
+/**
+ * @param {MatchState} state
  * @returns {LiveHand | null} null between hands and after the match
  */
 export function liveHand(state) {
@@ -90,21 +142,23 @@ export function raiseOffer(state, seat) {
   if (live.hand.turn !== seat) return 'not-your-turn';
   const value = nextValue(live.hand.value);
   if (value === null) return 'raise-at-max';
-  if (live.hand.lastRaiser === seat) return 'raise-twice';
+  if (teamOrNull(state, live.hand.lastRaiser) === teamOf(state, seat)) return 'raise-twice';
   if (state.players[seat].score === state.targetScore - 1) return 'raise-at-match-point';
   return value;
 }
 
 /**
  * @param {MatchState} state
- * @returns {number[]} seats that must act now: the player to play, or the responders yet to answer a raise
+ * @returns {number[]} seats that must act now: the player to play, or the responders yet to answer a raise.
+ *   A raise is answered once per team, so the partner of whoever answers stops being pending at once.
  */
 export function pendingSeats(state) {
   const live = liveHand(state);
   if (live === null) return [];
   const { turn, raise, alive } = live.hand;
   if (raise === null) return turn === null ? [] : [turn];
-  return alive.filter((seat) => seat !== raise.caller && !raise.answers.some((answer) => answer.seat === seat));
+  const settled = new Set([teamOf(state, raise.caller), ...raise.answers.map((answer) => teamOf(state, answer.seat))]);
+  return alive.filter((seat) => !settled.has(teamOf(state, seat)));
 }
 
 /**

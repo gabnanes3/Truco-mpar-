@@ -1,9 +1,14 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { DEFAULT_TARGET, LADDER, MAX_PLAYERS, MIN_PLAYERS, TARGET_OPTIONS } from '../../app/js/engine/game.js';
-import { HAND_SIZE, decideHand, nextValue, roundWinner, seatOrder } from '../../app/js/engine/rules.js';
+import { HAND_SIZE, MIN_TEAMS, decideHand, nextValue, roundWinner, seatOrder } from '../../app/js/engine/rules.js';
 
 /** @typedef {import('../../app/js/engine/types.js').Play} Play */
+
+/** Individual mode: every seat is a team of one, which is what `roundWinner` saw before teams existed. */
+const SOLO = [0, 1, 2, 3, 4, 5, 6];
+/** Two pairs: seats 0 and 2 against seats 1 and 3. */
+const DUPLAS = [0, 1, 0, 1];
 
 /**
  * @param {...string} text plays as "seat card", a trailing "x" marking a voided card: `plays('0 3o', '1 4ox')`
@@ -23,6 +28,7 @@ describe('constants', () => {
     assert.deepEqual([...LADDER], [1, 3, 6, 9, 12]);
     assert.equal(MIN_PLAYERS, 2);
     assert.equal(MAX_PLAYERS, 7);
+    assert.equal(MIN_TEAMS, 2);
     assert.equal(HAND_SIZE, 3);
   });
 });
@@ -48,52 +54,77 @@ describe('seatOrder', () => {
 
 describe('roundWinner', () => {
   it('is the seat with the strongest card', () => {
-    assert.equal(roundWinner(plays('0 4o', '1 3e', '2 Kc'), 'Q'), 1);
-    assert.equal(roundWinner(plays('2 Ko', '0 5e', '1 6c'), 'Q'), 2);
+    assert.equal(roundWinner(plays('0 4o', '1 3e', '2 Kc'), 'Q', SOLO), 1);
+    assert.equal(roundWinner(plays('2 Ko', '0 5e', '1 6c'), 'Q', SOLO), 2);
   });
 
   it('lets a manilha beat a 3, and the higher suit win between manilhas', () => {
-    assert.equal(roundWinner(plays('0 3o', '1 Qo', '2 3p'), 'Q'), 1);
-    assert.equal(roundWinner(plays('0 Qc', '1 Qp', '2 Qe'), 'Q'), 1);
+    assert.equal(roundWinner(plays('0 3o', '1 Qo', '2 3p'), 'Q', SOLO), 1);
+    assert.equal(roundWinner(plays('0 Qc', '1 Qp', '2 Qe'), 'Q', SOLO), 1);
   });
 
   it('is a tie when the strongest strength is shared, even if a weaker card was also played', () => {
-    assert.equal(roundWinner(plays('0 3o', '1 3e'), 'Q'), null);
-    assert.equal(roundWinner(plays('0 3o', '1 4e', '2 3p'), 'Q'), null);
-    assert.equal(roundWinner(plays('0 Ko', '1 Ke', '2 Kc', '3 Kp'), 'Q'), null);
+    assert.equal(roundWinner(plays('0 3o', '1 3e'), 'Q', SOLO), null);
+    assert.equal(roundWinner(plays('0 3o', '1 4e', '2 3p'), 'Q', SOLO), null);
+    assert.equal(roundWinner(plays('0 Ko', '1 Ke', '2 Kc', '3 Kp'), 'Q', SOLO), null);
   });
 
   it('is not a tie when only weaker cards are equal', () => {
-    assert.equal(roundWinner(plays('0 5o', '1 5e', '2 6c'), 'Q'), 2);
-    assert.equal(roundWinner(plays('0 6c', '1 5o', '2 5e'), 'Q'), 0);
-    assert.equal(roundWinner(plays('0 5o', '1 5e', '2 5c', '3 Ao'), 'Q'), 3);
+    assert.equal(roundWinner(plays('0 5o', '1 5e', '2 6c'), 'Q', SOLO), 2);
+    assert.equal(roundWinner(plays('0 6c', '1 5o', '2 5e'), 'Q', SOLO), 0);
+    assert.equal(roundWinner(plays('0 5o', '1 5e', '2 5c', '3 Ao'), 'Q', SOLO), 3);
   });
 
   it('ignores voided cards', () => {
-    assert.equal(roundWinner(plays('0 3ox', '1 4e', '2 5c'), 'Q'), 2);
-    assert.equal(roundWinner(plays('0 3o', '1 3ex', '2 5c'), 'Q'), 0);
-    assert.equal(roundWinner(plays('0 Qpx', '1 4e', '2 4c'), 'Q'), null);
+    assert.equal(roundWinner(plays('0 3ox', '1 4e', '2 5c'), 'Q', SOLO), 2);
+    assert.equal(roundWinner(plays('0 3o', '1 3ex', '2 5c'), 'Q', SOLO), 0);
+    assert.equal(roundWinner(plays('0 Qpx', '1 4e', '2 4c'), 'Q', SOLO), null);
   });
 
   it('has no winner when nothing counts', () => {
-    assert.equal(roundWinner([], 'Q'), null);
-    assert.equal(roundWinner(plays('0 3ox'), 'Q'), null);
+    assert.equal(roundWinner([], 'Q', SOLO), null);
+    assert.equal(roundWinner(plays('0 3ox'), 'Q', SOLO), null);
+  });
+
+  it('gives the round to partners who share the top strength: the first of them leads the next round', () => {
+    // Seats 0 and 2 are partners: two 3s at the top take the round instead of tying it.
+    assert.equal(roundWinner(plays('0 3o', '1 4e', '2 3p'), 'Q', DUPLAS), 0);
+    assert.equal(roundWinner(plays('2 3p', '1 4e', '0 3o'), 'Q', DUPLAS), 2, 'the first in play order, not the lowest seat');
+    assert.equal(roundWinner(plays('0 3o', '1 4e', '2 3p', '3 5c'), 'Q', DUPLAS), 0);
+    // Three equal cards, all of the same team (seats 0, 2 and 4 in a table of three pairs).
+    assert.equal(roundWinner(plays('0 Ko', '2 Ke', '4 Kc'), 'Q', [0, 1, 0, 1, 0, 1]), 0);
+  });
+
+  it('still ties when the top strength is shared across teams, partners or not', () => {
+    assert.equal(roundWinner(plays('0 3o', '1 3e'), 'Q', DUPLAS), null);
+    assert.equal(roundWinner(plays('0 3o', '1 3e', '2 3c'), 'Q', DUPLAS), null, 'a third card of the same strength');
+    assert.equal(roundWinner(plays('0 3o', '1 3e', '2 3c', '3 3p'), 'Q', DUPLAS), null);
+    assert.equal(roundWinner(plays('2 3c', '3 3p'), 'Q', DUPLAS), null);
+    // A partner tie below the top changes nothing: the single strongest card wins.
+    assert.equal(roundWinner(plays('0 5o', '1 Ke', '2 5c'), 'Q', DUPLAS), 1);
+  });
+
+  it('ignores voided cards when deciding whether partners share the top', () => {
+    assert.equal(roundWinner(plays('0 3o', '1 3ex', '2 3p'), 'Q', DUPLAS), 0, 'the other team ran');
+    assert.equal(roundWinner(plays('0 3ox', '1 4e', '2 3p'), 'Q', DUPLAS), 2);
   });
 });
 
+// A, B and C are TEAM ids here: in the individual mode they are also the seats of three lone players, and in
+// duplas a table has only A and B. The rules read the same either way.
 describe('decideHand (spec 2.1)', () => {
   const A = 0;
   const B = 1;
   const C = 2;
   const everyone = [A, B, C];
-  /** @param {number} winner */
-  const wonBy = (winner) => ({ winner, reason: 'rounds' });
+  /** @param {number} winnerTeam */
+  const wonBy = (winnerTeam) => ({ winnerTeam, reason: 'rounds' });
 
   it('rule 1: a single player left wins, whatever the rounds say', () => {
-    assert.deepEqual(decideHand([B], []), { winner: B, reason: 'lastStanding' });
-    assert.deepEqual(decideHand([B], [A]), { winner: B, reason: 'lastStanding' });
-    assert.deepEqual(decideHand([C], [A, B]), { winner: C, reason: 'lastStanding' });
-    assert.deepEqual(decideHand([C], [null, null]), { winner: C, reason: 'lastStanding' });
+    assert.deepEqual(decideHand([B], []), { winnerTeam: B, reason: 'lastStanding' });
+    assert.deepEqual(decideHand([B], [A]), { winnerTeam: B, reason: 'lastStanding' });
+    assert.deepEqual(decideHand([C], [A, B]), { winnerTeam: C, reason: 'lastStanding' });
+    assert.deepEqual(decideHand([C], [null, null]), { winnerTeam: C, reason: 'lastStanding' });
   });
 
   it('rule 2: a player with two rounds wins', () => {
@@ -124,7 +155,7 @@ describe('decideHand (spec 2.1)', () => {
   });
 
   it('rule 4: three rounds without a winner → nobody scores', () => {
-    assert.deepEqual(decideHand(everyone, [null, null, null]), { winner: null, reason: 'allTied' });
+    assert.deepEqual(decideHand(everyone, [null, null, null]), { winnerTeam: null, reason: 'allTied' });
   });
 
   it('rule 5: otherwise the hand goes on', () => {
@@ -146,8 +177,8 @@ describe('decideHand (spec 2.1)', () => {
     assert.deepEqual(decideHand([A, C], [A, B]), wonBy(A));
     // The player with two rounds left before the hand could end by rule 2... the rounds no longer count.
     assert.deepEqual(decideHand([A, B], [C, C, B]), wonBy(B));
-    assert.deepEqual(decideHand([A, B], [C, null, null]), { winner: null, reason: 'allTied' });
-    assert.deepEqual(decideHand([A, B], [C, C, C]), { winner: null, reason: 'allTied' });
+    assert.deepEqual(decideHand([A, B], [C, null, null]), { winnerTeam: null, reason: 'allTied' });
+    assert.deepEqual(decideHand([A, B], [C, C, C]), { winnerTeam: null, reason: 'allTied' });
   });
 
   it('never names a winner who is not in the hand', () => {
@@ -158,7 +189,7 @@ describe('decideHand (spec 2.1)', () => {
           for (const third of outcomes) {
             for (const winners of [[first], [first, second], [first, second, third]]) {
               const verdict = decideHand(alive, winners);
-              if (verdict !== null && verdict.winner !== null) assert.ok(alive.includes(verdict.winner));
+              if (verdict !== null && verdict.winnerTeam !== null) assert.ok(alive.includes(verdict.winnerTeam));
               if (winners.length === HAND_SIZE) assert.notEqual(verdict, null, 'three rounds always end the hand');
             }
           }
@@ -197,7 +228,7 @@ describe('decideHand (spec 2.1)', () => {
             if (winners.length === 3 && tableTalk([first, second]) !== undefined) continue;
             const verdict = decideHand(everyone, winners);
             const expected = tableTalk(winners);
-            assert.equal(verdict === null ? undefined : verdict.winner, expected, JSON.stringify(winners));
+            assert.equal(verdict === null ? undefined : verdict.winnerTeam, expected, JSON.stringify(winners));
           }
         }
       }

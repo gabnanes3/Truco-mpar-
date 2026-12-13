@@ -18,6 +18,7 @@ import { dealOrder, deepFreeze, prng, shuffledDeck } from '../helpers.js';
  * @property {number} seed
  * @property {number} playerCount
  * @property {number} [targetScore] 6, 9 or 12 (default 12)
+ * @property {number[]} [teams] team of each seat (default one team per player, the individual mode)
  * @property {boolean} [timeoutsOnly] every action is the timeout default: nobody raises, nobody is removed
  * @property {number} [maxSteps] generous bound on the number of actions (default 20000)
  */
@@ -65,6 +66,7 @@ export function playMatch(plan) {
   let state = createMatch(players, {
     dealerIndex: Math.floor(random() * plan.playerCount),
     targetScore: plan.targetScore ?? 12,
+    ...(plan.teams === undefined ? {} : { teams: plan.teams }),
   });
   /** @type {Action[]} */
   const history = [];
@@ -94,7 +96,11 @@ export function playMatch(plan) {
   }
   if (state.result === null) return fail('the match is over without a result');
   if (state.targetScore !== (plan.targetScore ?? 12)) fail('the match target changed along the way');
-  if (state.result.reason === 'score' && state.players[state.result.winner].score < state.targetScore) {
+  if (JSON.stringify(state.teams) !== JSON.stringify(plan.teams ?? state.players.map((_, seat) => seat))) {
+    fail('the teams changed along the way');
+  }
+  const champion = state.teams.indexOf(state.result.winnerTeam);
+  if (state.result.reason === 'score' && state.players[champion].score < state.targetScore) {
     fail('the match ended by score below the target');
   }
   seen[`match:${state.result.reason}`] = 1;
@@ -164,7 +170,8 @@ function randomAction(state, random, mood) {
  */
 function inspectTransition(before, action, after, events, seen, fail) {
   if (after === before) fail('a valid action returned the state it was given');
-  let scorer = -1;
+  /** @type {number | null} */
+  let scoringTeam = null;
   let points = 0;
   let handEnded = false;
   let matchEnded = false;
@@ -177,9 +184,9 @@ function inspectTransition(before, action, after, events, seen, fail) {
     if (event.type === 'handEnded') {
       count(`hand:${event.reason}`);
       handEnded = true;
-      scorer = after.players.findIndex((player) => player.id === event.winner);
+      scoringTeam = event.winnerTeam;
       points = event.value;
-      if ((event.winner === null) !== (event.value === 0)) fail('a hand is worth 0 exactly when nobody wins it');
+      if ((event.winnerTeam === null) !== (event.value === 0)) fail('a hand is worth 0 exactly when nobody wins it');
     } else if (event.type === 'trucoResolved') {
       count(`value:${event.value}`);
     } else if (event.type === 'matchEnded') {
@@ -188,13 +195,14 @@ function inspectTransition(before, action, after, events, seen, fail) {
       fail('a trucoAnswered event must say who answered and nothing else');
     }
   }
-  // Only the winner of a hand scores, exactly what the hand was worth; nobody ever loses points. Seats keep
-  // their identity, and a removed player stays removed.
+  // Only the team that won the hand scores, exactly what the hand was worth, on every one of its seats;
+  // nobody ever loses points. Seats keep their identity and their team, and a removed player stays removed.
   after.players.forEach((player, seat) => {
     const earlier = before.players[seat];
-    const expected = earlier.score + (seat === scorer ? points : 0);
+    const expected = earlier.score + (after.teams[seat] === scoringTeam ? points : 0);
     if (player.score !== expected) fail(`${player.id} has ${player.score} points, expected ${expected}`);
     if (player.id !== earlier.id || player.name !== earlier.name) fail(`seat ${seat} changed identity`);
+    if (after.teams[seat] !== before.teams[seat]) fail(`seat ${seat} changed team`);
     if (earlier.removed && !player.removed) fail(`${player.id} came back after being removed`);
   });
   if (matchEnded !== (after.phase === 'over')) fail('matchEnded must be emitted exactly when the match ends');
@@ -266,13 +274,29 @@ function inspectHandStep(before, after, events, fail) {
       const closed = hand.rounds.length === earlier.rounds.length + 1 ? hand.rounds[event.round] : undefined;
       if (event.round !== earlier.rounds.length || closed === undefined) fail('roundEnded does not match a round closed by this action');
       else if (event.winner !== (closed.winner === null ? null : idOf(closed.winner))) fail('roundEnded names the wrong winner');
+      else if (event.winnerTeam !== (closed.winner === null ? null : after.teams[closed.winner])) {
+        fail('roundEnded names the wrong team');
+      }
     }
-    if (event.type === 'trucoResolved') raiseAccepted = event.accepted.length > 0;
+    if (event.type === 'trucoResolved') {
+      raiseAccepted = event.acceptedTeams.length > 0;
+      // Teams accept or run as a whole: the player lists are exactly the seats of the teams named.
+      const seatsOf = (/** @type {readonly number[]} */ teams) => earlier.dealtIn
+        .filter((seat) => teams.includes(after.teams[seat])).map(idOf).join();
+      if (event.accepted.join() !== seatsOf(event.acceptedTeams)) fail('trucoResolved accepted a partial team');
+      if (event.ran.join() !== seatsOf(event.ranTeams)) fail('trucoResolved let a partial team run');
+      if (event.acceptedTeams.some((team) => event.ranTeams.includes(team))) fail('a team both accepted and ran');
+    }
     if (event.type === 'playerLeftHand') left.push(event.playerId);
   }
   // Nobody comes back into a hand, and every departure is announced exactly once.
   const gone = earlier.alive.filter((seat) => !hand.alive.includes(seat)).map(idOf);
   if (hand.alive.some((seat) => !earlier.alive.includes(seat))) fail('a player came back into the hand');
+  // A team leaves the hand as a unit (2.5), so `alive` never holds a partial team.
+  const stillIn = new Set(hand.alive.map((seat) => after.teams[seat]));
+  if (earlier.alive.some((seat) => !hand.alive.includes(seat) && stillIn.has(after.teams[seat]))) {
+    fail('a team left the hand with a partner still in it');
+  }
   if ([...left].sort().join() !== [...gone].sort().join()) fail(`players ${gone} left the hand but the events announce ${left}`);
   // The value only climbs, one step at a time, when a raise is accepted.
   const climbed = LADDER[LADDER.indexOf(earlier.value) + (raiseAccepted ? 1 : 0)];
@@ -401,6 +425,9 @@ function inspectViews(state, hidden, random, fail) {
 
   viewers.forEach((viewerId, seat) => {
     const view = viewFor(state, viewerId);
+    if (view.yourTeam !== (viewerId === null ? null : state.teams[seat])) {
+      fail(`the view of ${viewerId ?? 'a spectator'} names the wrong team`);
+    }
     if (hand === null || view.hand === null) {
       if (hand !== null || view.hand !== null) fail('a view must show a hand exactly when there is one');
       return;
@@ -452,6 +479,8 @@ function inspectPublicFacts(state, view, fail) {
     view.handNumber === state.handNumber && view.hand.number === hand.number,
     view.dealer === state.players[state.dealer].id,
     view.players.every((player, seat) => player.score === state.players[seat].score && player.removed === state.players[seat].removed),
+    view.teams.every((team, id) => team.join() === ids(state.teams.flatMap((other, seat) => (other === id ? [seat] : [])))),
+    view.teams.flat().length === state.players.length,
     view.hand.vira === hand.vira && view.hand.manilha === hand.manilha,
     view.hand.value === hand.value && view.hand.nextValue === (LADDER[LADDER.indexOf(hand.value) + 1] ?? null),
     view.hand.lastRaiser === idOrNull(hand.lastRaiser),

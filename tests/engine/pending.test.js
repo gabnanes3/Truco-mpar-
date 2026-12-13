@@ -113,6 +113,6 @@ describe('defaultAction', () => {
       assert.ok(action !== null);
       table.do(action);
     }
-    assert.deepEqual(table.event('handEnded'), { type: 'handEnded', hand: 1, winner: 'a', value: 1, reason: 'allRan' });
+    assert.deepEqual(table.event('handEnded'), { type: 'handEnded', hand: 1, winnerTeam: 0, value: 1, reason: 'allRan' });
   });
 });

@@ -20,7 +20,7 @@ describe('calling a raise', () => {
     assert.equal(table.state.phase, 'truco');
     assert.equal(table.hand().value, 1, 'the value only changes when somebody accepts');
     table.accept('b', 'c');
-    assert.deepEqual(table.event('trucoResolved'), { type: 'trucoResolved', caller: 'a', accepted: ['b', 'c'], ran: [], value: 3 });
+    assert.deepEqual(table.event('trucoResolved'), { type: 'trucoResolved', caller: 'a', accepted: ['b', 'c'], ran: [], acceptedTeams: [1, 2], ranTeams: [], value: 3 });
     assert.deepEqual([table.hand().value, table.hand().nextValue, table.hand().lastRaiser], [3, 6, 'a']);
     assert.equal(table.state.phase, 'play');
     assert.equal(table.hand().turn, 'a', 'the caller still has to play');
@@ -49,9 +49,9 @@ describe('calling a raise', () => {
     table.fail({ type: 'truco', playerId: 'b' }, 'raise-at-max');
 
     table.plays('b 4e', 'c 5e');
-    assert.deepEqual(table.event('handEnded'), { type: 'handEnded', hand: 1, winner: 'a', value: 12, reason: 'rounds' });
+    assert.deepEqual(table.event('handEnded'), { type: 'handEnded', hand: 1, winnerTeam: 0, value: 12, reason: 'rounds' });
     assert.equal(table.score('a'), 12);
-    assert.deepEqual(table.view(null).result, { winner: 'a', reason: 'score' });
+    assert.deepEqual(table.view(null).result, { winnerTeam: 0, reason: 'score' });
   });
 
   it('is not allowed twice in a row for the same player, until somebody else raises', () => {
@@ -121,7 +121,7 @@ describe('calling a raise', () => {
     table.truco('a');
     table.accept('b');
     table.plays('a 3o', 'a 3e', 'b 4e');
-    assert.deepEqual(table.event('handEnded'), { type: 'handEnded', hand: 1, winner: 'a', value: 3, reason: 'rounds' });
+    assert.deepEqual(table.event('handEnded'), { type: 'handEnded', hand: 1, winnerTeam: 0, value: 3, reason: 'rounds' });
 
     table.deal({ a: '3o 3e 4c', b: '4o 4e 5c' });
     assert.deepEqual([table.hand().value, table.hand().nextValue, table.hand().lastRaiser], [1, 3, null]);
@@ -223,10 +223,10 @@ describe('answering a raise', () => {
       assert.deepEqual(viewFor(accepted.state, viewer), viewFor(ran.state, viewer), `viewer ${viewer}`);
     }
     assert.deepEqual(viewFor(accepted.state, 'a').hand?.raise, {
-      caller: 'a', value: 3, waiting: ['c', 'd'], answered: ['b'], mustAnswer: false, myAnswer: null,
+      caller: 'a', callerTeam: 0, value: 3, waiting: ['c', 'd'], answered: ['b'], mustAnswer: false, myAnswer: null,
     });
     assert.deepEqual(viewFor(accepted.state, 'c').hand?.raise, {
-      caller: 'a', value: 3, waiting: ['c', 'd'], answered: ['b'], mustAnswer: true, myAnswer: null,
+      caller: 'a', callerTeam: 0, value: 3, waiting: ['c', 'd'], answered: ['b'], mustAnswer: true, myAnswer: null,
     });
     // Only b sees b's answer.
     assert.equal(viewFor(accepted.state, 'b').hand?.raise?.myAnswer, true);
@@ -258,7 +258,7 @@ describe('answering a raise', () => {
 
     assert.deepEqual(table.do({ type: 'respond', playerId: 'd', accept: true }), [
       { type: 'trucoAnswered', playerId: 'd' },
-      { type: 'trucoResolved', caller: 'a', accepted: ['c', 'd'], ran: ['b'], value: 3 },
+      { type: 'trucoResolved', caller: 'a', accepted: ['c', 'd'], ran: ['b'], acceptedTeams: [2, 3], ranTeams: [1], value: 3 },
       { type: 'playerLeftHand', playerId: 'b', reason: 'ran' },
     ]);
     assert.equal(table.hand().raise, null);
@@ -274,7 +274,7 @@ describe('answering a raise', () => {
     table.accept('d');
     table.run('c');
     table.accept('b');
-    assert.deepEqual(table.event('trucoResolved'), { type: 'trucoResolved', caller: 'a', accepted: ['b', 'd'], ran: ['c', 'e'], value: 3 });
+    assert.deepEqual(table.event('trucoResolved'), { type: 'trucoResolved', caller: 'a', accepted: ['b', 'd'], ran: ['c', 'e'], acceptedTeams: [1, 3], ranTeams: [2, 4], value: 3 });
     assert.deepEqual(table.events.filter((event) => event.type === 'playerLeftHand').map((event) => event.playerId), ['c', 'e']);
   });
 });
@@ -287,10 +287,10 @@ describe('when nobody accepts', () => {
     table.run('b');
     assert.deepEqual(table.do({ type: 'respond', playerId: 'c', accept: false }), [
       { type: 'trucoAnswered', playerId: 'c' },
-      { type: 'trucoResolved', caller: 'a', accepted: [], ran: ['b', 'c'], value: 1 },
+      { type: 'trucoResolved', caller: 'a', accepted: [], ran: ['b', 'c'], acceptedTeams: [], ranTeams: [1, 2], value: 1 },
       { type: 'playerLeftHand', playerId: 'b', reason: 'ran' },
       { type: 'playerLeftHand', playerId: 'c', reason: 'ran' },
-      { type: 'handEnded', hand: 1, winner: 'a', value: 1, reason: 'allRan' },
+      { type: 'handEnded', hand: 1, winnerTeam: 0, value: 1, reason: 'allRan' },
     ]);
     assert.deepEqual([table.score('a'), table.score('b'), table.score('c')], [1, 0, 0]);
     assert.equal(table.state.phase, 'deal');
@@ -308,7 +308,7 @@ describe('when nobody accepts', () => {
     table.play('a', '3o');
     table.truco('b');
     table.run('a');
-    assert.deepEqual(table.event('handEnded'), { type: 'handEnded', hand: 1, winner: 'b', value: 3, reason: 'allRan' });
+    assert.deepEqual(table.event('handEnded'), { type: 'handEnded', hand: 1, winnerTeam: 1, value: 3, reason: 'allRan' });
     assert.equal(table.score('b'), 3);
 
     table.deal({ a: '3o 3e 4c', b: '4o 4e 5c' });
@@ -321,9 +321,9 @@ describe('when nobody accepts', () => {
     table.plays('a 3o', 'a 3e');
     table.truco('b');
     table.run('a');
-    assert.deepEqual(table.event('handEnded'), { type: 'handEnded', hand: 2, winner: 'b', value: 6, reason: 'allRan' });
+    assert.deepEqual(table.event('handEnded'), { type: 'handEnded', hand: 2, winnerTeam: 1, value: 6, reason: 'allRan' });
     assert.equal(table.score('b'), 9);
-    assert.deepEqual(table.view(null).lastHand, { hand: 2, winner: 'b', value: 6, reason: 'allRan' });
+    assert.deepEqual(table.view(null).lastHand, { hand: 2, winnerTeam: 1, value: 6, reason: 'allRan' });
   });
 });
 
@@ -354,7 +354,7 @@ describe('running from a raise', () => {
     table.fail({ type: 'play', playerId: 'a', card: '4e' }, 'not-your-turn');
 
     table.plays('c 6e', 'b 5e');
-    assert.deepEqual(table.event('handEnded'), { type: 'handEnded', hand: 1, winner: 'c', value: 3, reason: 'rounds' });
+    assert.deepEqual(table.event('handEnded'), { type: 'handEnded', hand: 1, winnerTeam: 2, value: 3, reason: 'rounds' });
     assert.equal(table.score('a'), 0);
   });
 
@@ -382,7 +382,7 @@ describe('running from a raise', () => {
     // The caller's card completes the round: d is gone and a and b have already played.
     assert.deepEqual(table.play('c', '5o'), [
       { type: 'cardPlayed', playerId: 'c', card: '5o', round: 0 },
-      { type: 'roundEnded', round: 0, winner: 'a' },
+      { type: 'roundEnded', round: 0, winner: 'a', winnerTeam: 0 },
     ]);
     assert.deepEqual(table.hand().rounds[0].plays.map((play) => play.playerId), ['a', 'b', 'c']);
     assert.equal(table.hand().turn, 'a');
@@ -398,7 +398,7 @@ describe('running from a raise', () => {
     table.run('a');
     table.accept('c');
     table.plays('b 4o', 'c 5o', 'c 5e', 'b 4e');
-    assert.equal(table.event('handEnded').winner, 'c');
+    assert.equal(table.event('handEnded').winnerTeam, 2);
     assert.deepEqual([table.score('a'), table.score('b'), table.score('c')], [0, 0, 3]);
   });
 
@@ -414,7 +414,7 @@ describe('running from a raise', () => {
     assert.deepEqual(table.hand().cardCounts, [3, 0, 0, 0, 0, 0, 3]);
     assert.equal(table.rawHand.discards.length, 15);
     table.plays('a 3o', 'g Ao', 'a 3e', 'g Ae');
-    assert.deepEqual(table.event('handEnded'), { type: 'handEnded', hand: 1, winner: 'a', value: 3, reason: 'rounds' });
+    assert.deepEqual(table.event('handEnded'), { type: 'handEnded', hand: 1, winnerTeam: 0, value: 3, reason: 'rounds' });
   });
 });
 
@@ -427,7 +427,7 @@ describe('a raise in the middle of a round', () => {
     assert.deepEqual(pendingPlayers(table.state), ['a', 'b', 'd']);
     assert.equal(table.hand().turn, 'c');
     assert.deepEqual(table.hand('a').raise, {
-      caller: 'c', value: 3, waiting: ['a', 'b', 'd'], answered: [], mustAnswer: true, myAnswer: null,
+      caller: 'c', callerTeam: 2, value: 3, waiting: ['a', 'b', 'd'], answered: [], mustAnswer: true, myAnswer: null,
     });
     assert.equal(table.hand('c').raise?.mustAnswer, false);
     table.accept('a', 'b', 'd');

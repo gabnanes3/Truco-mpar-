@@ -40,7 +40,7 @@ describe('removing a player', () => {
     const before = table.hand('b');
     table.remove('b');
     assert.deepEqual(table.hand('b'), before);
-    assert.deepEqual(table.view(null).lastHand, { hand: 1, winner: 'a', value: 1, reason: 'rounds' });
+    assert.deepEqual(table.view(null).lastHand, { hand: 1, winnerTeam: 0, value: 1, reason: 'rounds' });
   });
 });
 
@@ -63,10 +63,10 @@ describe('a player removed during a hand', () => {
 
     assert.deepEqual(table.play('b', '4o'), [
       { type: 'cardPlayed', playerId: 'b', card: '4o', round: 0 },
-      { type: 'roundEnded', round: 0, winner: 'a' },
+      { type: 'roundEnded', round: 0, winner: 'a', winnerTeam: 0 },
     ]);
     table.plays('a 3e', 'b 4e');
-    assert.equal(table.event('handEnded').winner, 'a');
+    assert.equal(table.event('handEnded').winnerTeam, 0);
     assert.equal(table.score('c'), 0);
   });
 
@@ -122,7 +122,7 @@ describe('a player removed during a hand', () => {
     assert.deepEqual(table.remove('c'), [
       { type: 'playerRemoved', playerId: 'c' },
       { type: 'playerLeftHand', playerId: 'c', reason: 'removed' },
-      { type: 'roundEnded', round: 0, winner: 'a' },
+      { type: 'roundEnded', round: 0, winner: 'a', winnerTeam: 0 },
     ]);
     assert.equal(table.hand().rounds.length, 1);
     assert.equal(table.hand().leader, 'a');
@@ -137,8 +137,8 @@ describe('a player removed during a hand', () => {
     assert.deepEqual(table.remove('c'), [
       { type: 'playerRemoved', playerId: 'c' },
       { type: 'playerLeftHand', playerId: 'c', reason: 'removed' },
-      { type: 'roundEnded', round: 1, winner: 'a' },
-      { type: 'handEnded', hand: 1, winner: 'a', value: 1, reason: 'rounds' },
+      { type: 'roundEnded', round: 1, winner: 'a', winnerTeam: 0 },
+      { type: 'handEnded', hand: 1, winnerTeam: 0, value: 1, reason: 'rounds' },
     ]);
     assert.equal(table.state.phase, 'deal');
   });
@@ -151,7 +151,7 @@ describe('a player removed during a hand', () => {
     assert.deepEqual(table.remove('a'), [
       { type: 'playerRemoved', playerId: 'a' },
       { type: 'playerLeftHand', playerId: 'a', reason: 'removed' },
-      { type: 'handEnded', hand: 1, winner: 'b', value: 1, reason: 'rounds' },
+      { type: 'handEnded', hand: 1, winnerTeam: 1, value: 1, reason: 'rounds' },
     ]);
     assert.equal(table.score('b'), 1);
   });
@@ -165,7 +165,7 @@ describe('a player removed during a hand', () => {
     assert.deepEqual(table.remove('c'), [
       { type: 'playerRemoved', playerId: 'c' },
       { type: 'playerLeftHand', playerId: 'c', reason: 'removed' },
-      { type: 'handEnded', hand: 1, winner: 'a', value: 3, reason: 'lastStanding' },
+      { type: 'handEnded', hand: 1, winnerTeam: 0, value: 3, reason: 'lastStanding' },
     ]);
     assert.equal(table.score('a'), 3);
     // b ran from the hand but is still in the match, so the match goes on.
@@ -228,7 +228,7 @@ describe('removing the caller of a pending raise', () => {
     // Play resumes as if nothing had been called: the next raise proposes 3 again and everyone answers anew.
     assert.deepEqual(table.truco('c'), [{ type: 'trucoCalled', playerId: 'c', value: 3 }]);
     assert.deepEqual(table.hand('a').raise, {
-      caller: 'c', value: 3, waiting: ['a', 'd'], answered: [], mustAnswer: true, myAnswer: null,
+      caller: 'c', callerTeam: 2, value: 3, waiting: ['a', 'd'], answered: [], mustAnswer: true, myAnswer: null,
     });
   });
 
@@ -258,7 +258,7 @@ describe('removing the caller of a pending raise', () => {
       { type: 'playerRemoved', playerId: 'c' },
       { type: 'trucoCancelled', caller: 'c' },
       { type: 'playerLeftHand', playerId: 'c', reason: 'removed' },
-      { type: 'roundEnded', round: 0, winner: 'a' },
+      { type: 'roundEnded', round: 0, winner: 'a', winnerTeam: 0 },
     ]);
     assert.equal(table.hand().value, 1);
     assert.equal(table.hand().turn, 'a');
@@ -276,7 +276,7 @@ describe('removing the caller of a pending raise', () => {
       { type: 'playerRemoved', playerId: 'c' },
       { type: 'trucoCancelled', caller: 'c' },
       { type: 'playerLeftHand', playerId: 'c', reason: 'removed' },
-      { type: 'handEnded', hand: 1, winner: 'a', value: 3, reason: 'lastStanding' },
+      { type: 'handEnded', hand: 1, winnerTeam: 0, value: 3, reason: 'lastStanding' },
     ]);
     assert.equal(table.score('a'), 3);
     assert.equal(table.state.phase, 'deal');
@@ -301,7 +301,7 @@ describe('removing a responder of a pending raise', () => {
     table.accept('b');
     assert.deepEqual(table.do({ type: 'respond', playerId: 'd', accept: false }), [
       { type: 'trucoAnswered', playerId: 'd' },
-      { type: 'trucoResolved', caller: 'a', accepted: ['b'], ran: ['c', 'd'], value: 3 },
+      { type: 'trucoResolved', caller: 'a', accepted: ['b'], ran: ['c', 'd'], acceptedTeams: [1], ranTeams: [2, 3], value: 3 },
       { type: 'playerLeftHand', playerId: 'd', reason: 'ran' },
     ]);
     assert.deepEqual(table.hand().alive, ['a', 'b']);
@@ -316,7 +316,7 @@ describe('removing a responder of a pending raise', () => {
     assert.deepEqual(table.remove('d'), [
       { type: 'playerRemoved', playerId: 'd' },
       { type: 'playerLeftHand', playerId: 'd', reason: 'removed' },
-      { type: 'trucoResolved', caller: 'a', accepted: ['b', 'c'], ran: ['d'], value: 3 },
+      { type: 'trucoResolved', caller: 'a', accepted: ['b', 'c'], ran: ['d'], acceptedTeams: [1, 2], ranTeams: [3], value: 3 },
     ]);
     assert.equal(table.state.phase, 'play');
     assert.equal(table.hand().value, 3);
@@ -332,9 +332,9 @@ describe('removing a responder of a pending raise', () => {
     assert.deepEqual(table.remove('c'), [
       { type: 'playerRemoved', playerId: 'c' },
       { type: 'playerLeftHand', playerId: 'c', reason: 'removed' },
-      { type: 'trucoResolved', caller: 'a', accepted: [], ran: ['b', 'c'], value: 1 },
+      { type: 'trucoResolved', caller: 'a', accepted: [], ran: ['b', 'c'], acceptedTeams: [], ranTeams: [1, 2], value: 1 },
       { type: 'playerLeftHand', playerId: 'b', reason: 'ran' },
-      { type: 'handEnded', hand: 1, winner: 'a', value: 1, reason: 'allRan' },
+      { type: 'handEnded', hand: 1, winnerTeam: 0, value: 1, reason: 'allRan' },
     ]);
     assert.equal(table.score('a'), 1);
     assert.equal(table.state.phase, 'deal');
@@ -350,8 +350,8 @@ describe('removing a responder of a pending raise', () => {
     assert.deepEqual(table.hand().raise?.waiting, ['b']);
     table.run('b');
     // c's acceptance left with c: nobody accepted, so the caller takes the hand at the old value.
-    assert.deepEqual(table.event('trucoResolved'), { type: 'trucoResolved', caller: 'a', accepted: [], ran: ['b', 'c'], value: 1 });
-    assert.deepEqual(table.event('handEnded'), { type: 'handEnded', hand: 1, winner: 'a', value: 1, reason: 'allRan' });
+    assert.deepEqual(table.event('trucoResolved'), { type: 'trucoResolved', caller: 'a', accepted: [], ran: ['b', 'c'], acceptedTeams: [], ranTeams: [1, 2], value: 1 });
+    assert.deepEqual(table.event('handEnded'), { type: 'handEnded', hand: 1, winnerTeam: 0, value: 1, reason: 'allRan' });
   });
 
   it('gives the hand to the caller when the removed player was the only one to answer', () => {
@@ -365,8 +365,8 @@ describe('removing a responder of a pending raise', () => {
     assert.deepEqual(table.remove('a'), [
       { type: 'playerRemoved', playerId: 'a' },
       { type: 'playerLeftHand', playerId: 'a', reason: 'removed' },
-      { type: 'trucoResolved', caller: 'c', accepted: [], ran: ['a'], value: 3 },
-      { type: 'handEnded', hand: 1, winner: 'c', value: 3, reason: 'allRan' },
+      { type: 'trucoResolved', caller: 'c', accepted: [], ran: ['a'], acceptedTeams: [], ranTeams: [0], value: 3 },
+      { type: 'handEnded', hand: 1, winnerTeam: 2, value: 3, reason: 'allRan' },
     ]);
     assert.equal(table.score('c'), 3);
     assert.equal(table.state.phase, 'deal');
@@ -392,17 +392,17 @@ describe('removing a responder of a pending raise', () => {
     const accepting = position();
     assert.deepEqual(accepting.do({ type: 'respond', playerId: 'b', accept: true }), [
       { type: 'trucoAnswered', playerId: 'b' },
-      { type: 'trucoResolved', caller: 'c', accepted: ['b'], ran: ['a'], value: 3 },
-      { type: 'handEnded', hand: 1, winner: 'b', value: 3, reason: 'rounds' },
+      { type: 'trucoResolved', caller: 'c', accepted: ['b'], ran: ['a'], acceptedTeams: [1], ranTeams: [0], value: 3 },
+      { type: 'handEnded', hand: 1, winnerTeam: 1, value: 3, reason: 'rounds' },
     ]);
 
     // b runs: nobody accepted, the caller takes the hand at the value before the raise.
     const running = position();
     assert.deepEqual(running.do({ type: 'respond', playerId: 'b', accept: false }), [
       { type: 'trucoAnswered', playerId: 'b' },
-      { type: 'trucoResolved', caller: 'c', accepted: [], ran: ['a', 'b'], value: 1 },
+      { type: 'trucoResolved', caller: 'c', accepted: [], ran: ['a', 'b'], acceptedTeams: [], ranTeams: [0, 1], value: 1 },
       { type: 'playerLeftHand', playerId: 'b', reason: 'ran' },
-      { type: 'handEnded', hand: 1, winner: 'c', value: 1, reason: 'allRan' },
+      { type: 'handEnded', hand: 1, winnerTeam: 2, value: 1, reason: 'allRan' },
     ]);
   });
 
@@ -419,7 +419,7 @@ describe('removing a responder of a pending raise', () => {
       { type: 'playerRemoved', playerId: 'c' },
       { type: 'trucoCancelled', caller: 'c' },
       { type: 'playerLeftHand', playerId: 'c', reason: 'removed' },
-      { type: 'handEnded', hand: 1, winner: 'b', value: 1, reason: 'rounds' },
+      { type: 'handEnded', hand: 1, winnerTeam: 1, value: 1, reason: 'rounds' },
     ]);
     assert.deepEqual(table.hand().alive, ['b', 'd']);
     assert.equal(table.score('b'), 1);
@@ -450,10 +450,10 @@ describe('fewer than two players left in the match', () => {
     assert.equal(table.state.phase, 'deal');
     assert.deepEqual(table.remove('c'), [
       { type: 'playerRemoved', playerId: 'c' },
-      { type: 'matchEnded', winner: 'a', reason: 'abandon' },
+      { type: 'matchEnded', winnerTeam: 0, reason: 'abandon' },
     ]);
     assert.equal(table.state.phase, 'over');
-    assert.deepEqual(table.view(null).result, { winner: 'a', reason: 'abandon' });
+    assert.deepEqual(table.view(null).result, { winnerTeam: 0, reason: 'abandon' });
     assert.equal(table.score('a'), 2);
     assert.deepEqual(pendingPlayers(table.state), []);
     table.fail({ type: 'deal', deck: fullDeck() }, 'match-over');
@@ -462,7 +462,7 @@ describe('fewer than two players left in the match', () => {
   it('ends the match before the first deal', () => {
     const table = new Table(['a', 'b']);
     table.remove('a');
-    assert.deepEqual(table.view(null).result, { winner: 'b', reason: 'abandon' });
+    assert.deepEqual(table.view(null).result, { winnerTeam: 1, reason: 'abandon' });
     assert.equal(table.view(null).hand, null);
     assert.equal(table.view(null).lastHand, null);
   });
@@ -475,12 +475,12 @@ describe('fewer than two players left in the match', () => {
     assert.deepEqual(table.remove('b'), [
       { type: 'playerRemoved', playerId: 'b' },
       { type: 'playerLeftHand', playerId: 'b', reason: 'removed' },
-      { type: 'handEnded', hand: 1, winner: 'a', value: 1, reason: 'lastStanding' },
-      { type: 'matchEnded', winner: 'a', reason: 'abandon' },
+      { type: 'handEnded', hand: 1, winnerTeam: 0, value: 1, reason: 'lastStanding' },
+      { type: 'matchEnded', winnerTeam: 0, reason: 'abandon' },
     ]);
     assert.equal(table.score('a'), 1);
     assert.equal(table.score('b'), 11);
-    assert.deepEqual(table.view(null).result, { winner: 'a', reason: 'abandon' });
+    assert.deepEqual(table.view(null).result, { winnerTeam: 0, reason: 'abandon' });
     assert.equal(table.hand().turn, null);
   });
 
@@ -491,9 +491,9 @@ describe('fewer than two players left in the match', () => {
     assert.deepEqual(table.remove('b'), [
       { type: 'playerRemoved', playerId: 'b' },
       { type: 'playerLeftHand', playerId: 'b', reason: 'removed' },
-      { type: 'trucoResolved', caller: 'a', accepted: [], ran: ['b'], value: 1 },
-      { type: 'handEnded', hand: 1, winner: 'a', value: 1, reason: 'allRan' },
-      { type: 'matchEnded', winner: 'a', reason: 'abandon' },
+      { type: 'trucoResolved', caller: 'a', accepted: [], ran: ['b'], acceptedTeams: [], ranTeams: [1], value: 1 },
+      { type: 'handEnded', hand: 1, winnerTeam: 0, value: 1, reason: 'allRan' },
+      { type: 'matchEnded', winnerTeam: 0, reason: 'abandon' },
     ]);
     assert.equal(table.hand().raise, null);
   });
@@ -506,8 +506,8 @@ describe('fewer than two players left in the match', () => {
       { type: 'playerRemoved', playerId: 'a' },
       { type: 'trucoCancelled', caller: 'a' },
       { type: 'playerLeftHand', playerId: 'a', reason: 'removed' },
-      { type: 'handEnded', hand: 1, winner: 'b', value: 1, reason: 'lastStanding' },
-      { type: 'matchEnded', winner: 'b', reason: 'abandon' },
+      { type: 'handEnded', hand: 1, winnerTeam: 1, value: 1, reason: 'lastStanding' },
+      { type: 'matchEnded', winnerTeam: 1, reason: 'abandon' },
     ]);
   });
 
@@ -517,7 +517,7 @@ describe('fewer than two players left in the match', () => {
     table.deal({ a: '3o 3e 4c', b: '4o 4e 5c' });
     table.remove('b');
     assert.equal(table.score('a'), 12);
-    assert.deepEqual(table.event('matchEnded'), { type: 'matchEnded', winner: 'a', reason: 'abandon' });
+    assert.deepEqual(table.event('matchEnded'), { type: 'matchEnded', winnerTeam: 0, reason: 'abandon' });
     assert.equal(table.events.filter((event) => event.type === 'matchEnded').length, 1);
   });
 
@@ -529,11 +529,11 @@ describe('fewer than two players left in the match', () => {
     table.accept('c');
     table.remove('a');
     // c takes the hand as the last one standing; b ran but is still in the match.
-    assert.deepEqual(table.event('handEnded'), { type: 'handEnded', hand: 1, winner: 'c', value: 3, reason: 'lastStanding' });
+    assert.deepEqual(table.event('handEnded'), { type: 'handEnded', hand: 1, winnerTeam: 2, value: 3, reason: 'lastStanding' });
     assert.equal(table.state.phase, 'deal');
     assert.equal(table.view(null).result, null);
     table.remove('b');
-    assert.deepEqual(table.view(null).result, { winner: 'c', reason: 'abandon' });
+    assert.deepEqual(table.view(null).result, { winnerTeam: 2, reason: 'abandon' });
   });
 
   it('applies to matches that started with seven players too', () => {
@@ -545,7 +545,7 @@ describe('fewer than two players left in the match', () => {
     }
     assert.deepEqual(table.hand().alive, ['f', 'g']);
     table.remove('g');
-    assert.deepEqual(table.view(null).result, { winner: 'f', reason: 'abandon' });
+    assert.deepEqual(table.view(null).result, { winnerTeam: 5, reason: 'abandon' });
     assert.equal(table.score('f'), 1);
   });
 });
