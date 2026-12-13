@@ -25,13 +25,16 @@ export function createPlate(options = {}) {
   root.setAttribute('role', 'group');
   const dealer = append(el('span', 'placa__deu'), icone('baralho'), el('span', '', 'deu'));
   dealer.hidden = true;
+  // The pair band: the two plates of a dupla carry the same line, so a pair is read before a word is.
+  const pair = el('span', 'placa__dupla');
+  pair.hidden = true;
   const name = el('span', 'placa__nome');
   const score = el('b', 'pontos');
   const tagIcon = el('span', 'etq__icone');
   const tagShort = el('span', 'etq__curto');
   const tagLong = el('span', 'etq__longo');
   const tagEl = append(el('span', 'etq'), tagIcon, tagShort, tagLong);
-  append(root, dealer, name, append(el('span', 'placa__linha'), score, tagEl));
+  append(root, pair, dealer, name, append(el('span', 'placa__linha'), score, tagEl));
 
   /** @type {TagModel | null} */
   let tag = null;
@@ -81,6 +84,9 @@ export function createPlate(options = {}) {
       setAttr(root, 'data-caiu', seat.disconnected);
       setAttr(root, 'data-vez', seat.acting);
       dealer.hidden = !seat.dealer;
+      pair.hidden = seat.pairMark === null;
+      setAttr(root, 'data-dupla', seat.pairMark === null ? null : String(seat.pairMark));
+      setAttr(root, 'data-minha-dupla', seat.myPair);
       tag = seat.tag;
       renderTag();
       const notes = [seat.name, `${seat.score} pontos`, seat.dealer ? 'deu as cartas' : '', seat.tag?.long ?? ''];

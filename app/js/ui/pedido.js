@@ -28,7 +28,7 @@ export function createRaiseSign() {
       const opening = root.hidden && model !== null;
       root.hidden = model === null;
       if (model === null) return;
-      setText(who, model.caller === null ? 'você pediu' : `${model.caller} pediu`);
+      setText(who, model.who);
       setText(word, `${model.word}!`);
       setAttr(root, 'aria-label', model.label);
       if (opening) root.classList.toggle('anim', animate);
@@ -52,8 +52,9 @@ export function createRaiseAnswer(onRespond) {
   const accept = button('btn responder__aceitar');
   append(accept, el('span', 'btn__txt', 'Aceitar'), acceptNote);
   accept.addEventListener('click', () => onRespond(true));
+  const runNote = el('span', 'btn__sub');
   const run = button('btn btn--giz responder__correr');
-  append(run, el('span', 'btn__txt', 'Correr'), el('span', 'btn__sub', 'fora da mão'));
+  append(run, el('span', 'btn__txt', 'Correr'), runNote);
   run.addEventListener('click', () => onRespond(false));
 
   const root = append(el('div', 'responder'), accept, run);
@@ -67,7 +68,8 @@ export function createRaiseAnswer(onRespond) {
       root.hidden = !answering;
       if (!answering) return;
       setAttr(root, 'aria-label', model.label);
-      setText(acceptNote, `vale ${model.to}`);
+      setText(acceptNote, model.acceptNote);
+      setText(runNote, model.runNote);
       accept.disabled = state.busy || !state.online;
       run.disabled = accept.disabled;
     },

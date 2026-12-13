@@ -116,7 +116,7 @@ export function openConfirm(options) {
 }
 
 const RULES = [
-  ['Cada um por si', 'Aqui não tem dupla. De 2 a 7 na mesa, todo mundo contra todo mundo: só quem leva a mão pontua.'],
+  ['Três jeitos de jogar', 'Quem abre a mesa escolhe: 1x1, 2x2 em duplas ou todos contra todos, de 2 a 7. Em duplas você joga com quem senta na sua frente; nos outros é cada um por si.'],
   ['A mão', 'Cada um recebe 3 cartas. São até 3 rodadas: em cada uma todo mundo joga uma carta e a mais forte leva. Quem levar 2 rodadas leva a mão.'],
   ['As cartas', 'Da mais fraca pra mais forte: 4, 5, 6, 7, Q, J, K, A, 2, 3. Naipe não desempata: cartas iguais empatam e a rodada mela.'],
   ['A manilha', 'A carta virada no meio da mesa é a vira. A manilha é a carta seguinte a ela, e ganha de todas as outras. Entre as manilhas manda o naipe: ouros, espadas, copas e paus (o zap, a maior).'],

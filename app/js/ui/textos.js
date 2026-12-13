@@ -40,5 +40,20 @@ export function lista(nomes) {
   return `${nomes.slice(0, -1).join(', ')} e ${nomes[nomes.length - 1]}`;
 }
 
+/**
+ * Names the side that scores. Playing alone that is just the player; in duplas it is the pair, said the way
+ * the table says it out loud.
+ * @param {readonly string[]} nomes the team's players, in seat order
+ * @returns {string} "Duda", or "a dupla de Duda e Marcão"
+ */
+export function nomeDoTime(nomes) {
+  return nomes.length > 1 ? `a dupla de ${lista(nomes)}` : nomes[0] ?? '';
+}
+
+/** @param {string} frase @returns {string} the same sentence, now fit to start one */
+export function maiuscula(frase) {
+  return frase.charAt(0).toUpperCase() + frase.slice(1);
+}
+
 /** The secrecy rule of a raise, said the same way everywhere. */
 export const SEGREDO = 'As respostas ficam em segredo até todo mundo responder.';

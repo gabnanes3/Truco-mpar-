@@ -142,6 +142,13 @@
 /* nas fileiras laterais a anotação cresce pro lado da placa, nunca pro meio da mesa */
 .lugar[data-lado="esq"] .vaga__nota { left: auto; right: 0; transform: none; }
 .lugar[data-lado="dir"] .vaga__nota { left: 0; transform: none; }
+/* na fileira de cima a lousa da vira fica logo abaixo da carta: a anotação sai pro lado, nunca por baixo */
+.mesa:not([data-k="1"]) .lugar[data-lado="topo"] .vaga__nota {
+  left: calc(100% + 10px);
+  right: auto;
+  top: 50%;
+  transform: translateY(-50%);
+}
 
 /* ---------- movimento das cartas ---------- */
 @keyframes bater {            /* carta chegando na mesa, vinda do lado de quem jogou */

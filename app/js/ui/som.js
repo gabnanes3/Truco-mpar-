@@ -269,6 +269,17 @@ function mustAct(snapshot) {
 }
 
 /**
+ * Whether a result belongs to the side the listener plays on (their own in every mode but duplas).
+ * @param {RoomSnapshot} snapshot
+ * @param {number | null} team
+ * @returns {boolean}
+ */
+function mySide(snapshot, team) {
+  const mine = snapshot.game?.yourTeam ?? null;
+  return team !== null && mine !== null && team === mine;
+}
+
+/**
  * What the table sounds like when `snapshot` follows `previous`: one cue per public event, spread out so they
  * are heard one after the other. Events are only voiced when the snapshot directly follows the previous one
  * (after a reconnection the past is not replayed).
@@ -299,8 +310,8 @@ export function cuesFor(previous, snapshot) {
         add(event.value >= 12 ? 'doze' : event.value >= 9 ? 'nove' : event.value >= 6 ? 'seis' : 'truco', 0.6);
         break;
       case 'trucoResolved': add(event.accepted.length > 0 ? 'accept' : 'run', 0.4); break;
-      case 'handEnded': if (!snapshot.events.some((other) => other.type === 'matchEnded')) add(event.winner === me ? 'win' : me === null ? 'round' : 'lose', 0.5); break;
-      case 'matchEnded': add(event.winner === me ? 'match-win' : 'match-end', 1); break;
+      case 'handEnded': if (!snapshot.events.some((other) => other.type === 'matchEnded')) add(mySide(snapshot, event.winnerTeam) ? 'win' : me === null ? 'round' : 'lose', 0.5); break;
+      case 'matchEnded': add(mySide(snapshot, event.winnerTeam) ? 'match-win' : 'match-end', 1); break;
       case 'taunt': add('taunt', 0.25); break;
       default: break;
     }

@@ -1,11 +1,15 @@
-// The state gallery: mounts the REAL table code with fixture snapshots, one state per URL.
+// The state gallery: mounts the REAL screens with fixture snapshots, one state per URL.
 //   galeria.html                      → index of every state
 //   galeria.html?estado=7-jogadores   → that state (add &relogio=vivo to let the countdown run, or
 //                                       &passo=ultimo to render only the last snapshot of a sequence)
+//   galeria.html?estado=sala-duplas   → the lobby instead of the table (every `sala-` state; `final-` ones
+//                                       mount the match-end screen the same way)
 // When the last snapshot is on screen the page sets data-pronto on <html>, which is what the test waits for.
 
+import { createEnd } from '../../../app/js/ui/fim.js';
 import { renderTable } from '../../../app/js/ui/mesa.js';
-import { ESTADOS, montarEstado } from './galeria-estados.js';
+import { createLobby } from '../../../app/js/ui/sala.js';
+import { ESTADOS, montarEstado, telaDoEstado } from './galeria-estados.js';
 
 const params = new URLSearchParams(location.search);
 const nome = params.get('estado');
@@ -29,6 +33,64 @@ function index() {
     list.appendChild(link);
   }
   container.replaceWith(list);
+}
+
+/**
+ * The screens outside the table live in telas.css, which the table itself does not need.
+ * @param {string} href
+ * @returns {Promise<void>}
+ */
+function loadStyles(href) {
+  return new Promise((resolve) => {
+    const link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.href = href;
+    link.addEventListener('load', () => resolve());
+    link.addEventListener('error', () => resolve());
+    document.head.appendChild(link);
+  });
+}
+
+/**
+ * The lobby, with its host-only controls wired to the same intent log as the table.
+ * @param {string} estado
+ */
+async function showLobby(estado) {
+  const { snapshots } = montarEstado(estado);
+  await loadStyles('../../../app/css/telas.css');
+  /** @type {unknown[][]} */
+  const intents = [];
+  Object.assign(window, { intents });
+  const lobby = createLobby({
+    onLeave: () => intents.push(['leave']),
+    onStart: () => intents.push(['start']),
+    onKick: (member) => intents.push(['kick', member.id]),
+    onTarget: (target) => intents.push(['target', target]),
+    onMode: (mode) => intents.push(['mode', mode]),
+    onSwapTeams: () => intents.push(['swapTeams']),
+    onHowTo: () => intents.push(['howTo']),
+    onToggleSound: () => intents.push(['sound']),
+  });
+  lobby.setSound(true);
+  container.replaceChildren(lobby.el);
+  for (const snapshot of snapshots) lobby.update(snapshot, false);
+  document.title = `${estado} — galeria Truco Ímpar`;
+}
+
+/**
+ * The end of a match: the final ranking, with the host's buttons wired to the same intent log.
+ * @param {string} estado
+ */
+async function showEnd(estado) {
+  const { snapshots } = montarEstado(estado);
+  await loadStyles('../../../app/css/telas.css');
+  /** @type {unknown[][]} */
+  const intents = [];
+  Object.assign(window, { intents });
+  const end = createEnd({ onNewMatch: () => intents.push(['newMatch']), onLeave: () => intents.push(['leave']) });
+  container.replaceChildren(end.el);
+  for (const snapshot of snapshots) end.update(snapshot, false);
+  document.title = `${estado} — galeria Truco Ímpar`;
 }
 
 /** @param {string} estado */
@@ -63,6 +125,9 @@ async function show(estado) {
   document.title = `${estado} — galeria Truco Ímpar`;
 }
 
+const tela = nome === null ? null : telaDoEstado(nome);
 if (nome === null) index();
+else if (tela === 'sala') await showLobby(nome);
+else if (tela === 'fim') await showEnd(nome);
 else await show(nome);
 document.documentElement.dataset.pronto = '1';

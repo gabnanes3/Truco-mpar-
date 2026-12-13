@@ -196,6 +196,63 @@
 .lista > li.vago .lista__n { width: 18px; height: 18px; border: 1.5px dashed var(--giz-3); border-radius: 50%; }
 .lista > li.vago .pronto { color: var(--giz-3); }
 
+/* como vai ser: três fichas com o formato e quanta gente ele quer; só o dono da mesa mexe */
+.modo {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 14px 12px;
+  border-top: 1px solid rgba(236, 229, 214, 0.09);
+}
+.modo__cab { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.modo__cab svg { width: 12px; height: 12px; flex: none; color: var(--giz-3); }
+.modo__ops { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.modo__op {
+  min-height: 48px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 4px 2px 5px;
+  border-radius: 9px;
+  box-shadow: inset 0 0 0 1.5px var(--breu-4);
+  color: var(--giz-2);
+  transition: transform var(--t-rapido) var(--e-padrao), background-color var(--t-rapido) var(--e-padrao);
+}
+.modo__op b { font: 800 17px/1 var(--f-letreiro); letter-spacing: -0.01em; }
+.modo__op small { font: 700 11px/1 var(--f-ui); font-stretch: 76%; letter-spacing: 0.02em; color: var(--giz-3); white-space: nowrap; }
+.modo__op[aria-checked="true"] { background: var(--gema); color: var(--tinta); box-shadow: 0 3px 0 var(--gema-2); transform: translateY(-1px); }
+.modo__op[aria-checked="true"] small { color: var(--tinta); opacity: 0.76; }
+.modo__op:active:not(:disabled):not([aria-checked="true"]) { transform: translateY(2px); }
+/* pra quem só vê: as fichas que não valem ficam apagadas, sem fingir que dá pra tocar */
+.modo[data-fixo] .modo__op:not([aria-checked="true"]) { box-shadow: inset 0 0 0 1px var(--breu-3); opacity: 0.6; }
+
+/* duplas: a lista vira dois grupos, cada um com o fio que também aparece na placa da mesa */
+.lista > li.dupla-cab { min-height: 30px; gap: 9px; padding-top: 8px; padding-bottom: 2px; }
+.lista > li.dupla-cab .rot { color: var(--giz-3); }
+.dupla-marca { flex: none; width: 18px; height: 3px; border-radius: 2px; background: var(--creme); opacity: 0.85; }
+.dupla-cab[data-dupla="1"] .dupla-marca { border-radius: 0; background: repeating-linear-gradient(90deg, var(--creme) 0 4px, transparent 4px 7px); }
+
+.trocar {
+  width: 100%;
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 14px;
+  border-top: 1px solid rgba(236, 229, 214, 0.09);
+  border-radius: 0 0 var(--r-painel) var(--r-painel);
+  color: var(--giz);
+  font: 700 13.5px/1 var(--f-ui);
+  font-stretch: 88%;
+}
+.trocar svg { width: 17px; height: 17px; color: var(--gema); }
+.trocar:active:not(:disabled) { background: rgba(236, 229, 214, 0.05); }
+.trocar:disabled { color: var(--giz-3); }
+.trocar:disabled svg { color: var(--giz-3); }
+
 /* até quantos pontos: três fichas de esmalte; só o dono da mesa mexe */
 .alvo {
   display: flex;
@@ -227,8 +284,8 @@
 }
 .alvo__op[aria-checked="true"] { background: var(--gema); color: var(--tinta); box-shadow: 0 3px 0 var(--gema-2); transform: translateY(-1px); }
 .alvo__op:active:not(:disabled):not([aria-checked="true"]) { transform: translateY(2px); }
-/* pra quem só vê: as fichas que não valem ficam menores e apagadas */
-.alvo[data-fixo] .alvo__op:not([aria-checked="true"]) { width: 38px; color: var(--giz-3); box-shadow: inset 0 0 0 1px var(--breu-3); opacity: 0.7; }
+/* pra quem só vê: as fichas que não valem ficam apagadas (sem encolher abaixo do alvo de toque) */
+.alvo[data-fixo] .alvo__op:not([aria-checked="true"]) { width: 44px; color: var(--giz-3); box-shadow: inset 0 0 0 1px var(--breu-3); opacity: 0.7; }
 
 .aviso-impar { display: flex; align-items: center; gap: 10px; padding: 0 4px; font: 500 13px/1.35 var(--f-ui); font-stretch: 92%; color: var(--giz-2); }
 .aviso-impar b { color: var(--gema); font-weight: 700; }
@@ -263,6 +320,8 @@
   .btn--linha .btn__txt { font-size: 13.5px; font-stretch: 82%; }
   .alvo { gap: 6px; padding: 8px 10px; }
   .alvo__op { width: 44px; }
+  .modo { padding-left: 10px; padding-right: 10px; }
+  .modo__op small { font-stretch: 70%; letter-spacing: 0; }
 }
 
 /* ==========================================================================

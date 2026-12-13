@@ -5,9 +5,13 @@
 
 import { fullDeck } from '../../../app/js/engine/cards.js';
 import { apply, canRaise, createMatch, defaultAction, pendingPlayers, viewFor } from '../../../app/js/engine/game.js';
+import { teamsForMode } from '../../../app/js/net/modes.js';
 
 /** @typedef {import('../../../app/js/net/types.js').RoomSnapshot} RoomSnapshot */
 /** @typedef {import('../../../app/js/net/types.js').RoomEvent} RoomEvent */
+/** @typedef {import('../../../app/js/net/types.js').RoomMode} RoomMode */
+/** @typedef {import('../../../app/js/net/types.js').Member} Member */
+/** @typedef {import('../../../app/js/net/types.js').TargetScore} TargetScore */
 /** @typedef {import('../../../app/js/engine/types.js').MatchState} MatchState */
 /** @typedef {import('../../../app/js/engine/types.js').Action} Action */
 /** @typedef {import('../../../app/js/engine/types.js').EngineEvent} EngineEvent */
@@ -19,6 +23,17 @@ import { apply, canRaise, createMatch, defaultAction, pendingPlayers, viewFor } 
  * @property {number} [tauntMs] keeps taunt bubbles up long enough to be looked at
  */
 
+/**
+ * Which screen a state is about. The states outside the table are named after their screen, so the gallery
+ * page and the test agree without carrying a second list around.
+ * @param {string} nome
+ * @returns {'mesa' | 'sala' | 'fim'} the lobby (`sala-…`), the match-end screen (`final-…`) or the table
+ */
+export function telaDoEstado(nome) {
+  if (nome.startsWith('sala-')) return 'sala';
+  return nome.startsWith('final-') ? 'fim' : 'mesa';
+}
+
 const NOMES = ['Gabriel', 'Bruninho', 'Maria Fernanda', 'Zé Pequeno', 'Marcão', 'Duda', 'Seu Antônio'];
 const NOMES_LONGOS = ['Maria Fernanda', 'João Guilherme', 'Pedro Henrique', 'WWWWWWWWWWWWWW', 'Carlos Eduardo', 'Paulo Henrique', 'Sebastião Lima'];
 const LADDER = [12, 9, 6, 3, 1];
@@ -29,12 +44,24 @@ class Mesa {
   /**
    * @param {string[]} nomes seat order; ids are p0, p1, ...
    * @param {number} dealer seat that deals the first hand
+   * @param {RoomMode} [mode] the format the room plays: `duplas` pairs the seats, everything else is
+   *   one player per team, exactly as the engine does with no teams at all
    */
-  constructor(nomes, dealer) {
+  constructor(nomes, dealer, mode = 'todos') {
+    /** @type {RoomMode} */
+    this.mode = mode;
     /** @type {MatchState} */
-    this.state = createMatch(nomes.map((name, seat) => ({ id: `p${seat}`, name })), { dealerIndex: dealer });
+    this.state = createMatch(nomes.map((name, seat) => ({ id: `p${seat}`, name })), {
+      dealerIndex: dealer,
+      teams: teamsForMode(mode, nomes.length),
+    });
     /** @type {{ state: MatchState, events: EngineEvent[] }[]} */
     this.steps = [{ state: this.state, events: [] }];
+  }
+
+  /** @param {number} seat @returns {number} the team that seat plays for */
+  team(seat) {
+    return this.state.teams[seat];
   }
 
   /** @param {Action} action */
@@ -92,7 +119,12 @@ class Mesa {
       const turnId = this.state.players[hand.turn].id;
       if (hand.value < value && canRaise(this.state, turnId)) {
         this.act({ type: 'truco', playerId: turnId });
-        for (const id of pendingPlayers(this.state)) this.act({ type: 'respond', playerId: id, accept: true });
+        // One answer settles a whole team, so ask again after each one instead of answering a stale list.
+        while (this.state.phase === 'truco') {
+          const [next] = pendingPlayers(this.state);
+          if (next === undefined) break;
+          this.act({ type: 'respond', playerId: next, accept: true });
+        }
       } else if (hand.turn === seat) {
         this.act({ type: 'play', playerId: turnId, card: hand.cards[seat][0] });
       } else {
@@ -102,21 +134,31 @@ class Mesa {
       }
     }
     const got = this.state.lastHand;
-    if (!got || got.winner !== seat || got.value !== value) throw new Error(`Fixture: seat ${seat} should have scored ${value}`);
+    if (!got || got.winnerTeam !== this.team(seat) || got.value !== value) {
+      throw new Error(`Fixture: seat ${seat} should have scored ${value}`);
+    }
   }
 }
 
 /**
  * A match whose players already have these scores, about to deal a hand with the given dealer.
  * @param {string[]} nomes
- * @param {number[]} pontos score per seat (each below the target)
+ * @param {number[]} pontos score per seat (each below the target); teammates share a score, so in `duplas`
+ *   the two seats of a pair must be given the same number
  * @param {number} dealer seat that deals the hand the state is about
+ * @param {RoomMode} [mode]
  * @returns {Mesa}
  */
-function mesaCom(nomes, pontos, dealer) {
+function mesaCom(nomes, pontos, dealer, mode = 'todos') {
+  const teams = teamsForMode(mode, nomes.length) ?? nomes.map((_, seat) => seat);
   /** @type {[number, number][]} */
   const hands = [];
+  /** @type {Set<number>} */
+  const counted = new Set();
   pontos.forEach((score, seat) => {
+    // A hand is won by a team, so only one seat of each pair plays the hands that build the score up.
+    if (counted.has(teams[seat])) return;
+    counted.add(teams[seat]);
     let left = score;
     for (const value of LADDER) {
       while (left >= value) {
@@ -126,7 +168,7 @@ function mesaCom(nomes, pontos, dealer) {
     }
   });
   const n = nomes.length;
-  const mesa = new Mesa(nomes, (((dealer - hands.length) % n) + n) % n);
+  const mesa = new Mesa(nomes, (((dealer - hands.length) % n) + n) % n, mode);
   for (const [seat, value] of hands) mesa.handFor(seat, value);
   mesa.steps = [{ state: mesa.state, events: [] }];
   return mesa;
@@ -141,6 +183,7 @@ function mesaCom(nomes, pontos, dealer) {
  * @property {RoomSnapshot['connection']} [connection]
  * @property {string[]} [offline] ids of disconnected players
  * @property {number} [remainingMs]
+ * @property {RoomMode} [mode] the format the room is set to (default `todos`)
  */
 
 /**
@@ -159,7 +202,12 @@ function snapshot(state, options = {}) {
   if (options.spectator) members.push({ ...SPECTATOR, role: 'spectator', connected: true, isHost: false });
   return {
     seq: options.seq ?? 1,
-    room: { code: 'K7M4QX', phase: state.phase === 'over' ? 'ended' : 'match', settings: { targetScore: 12 }, members },
+    room: {
+      code: 'K7M4QX',
+      phase: state.phase === 'over' ? 'ended' : 'match',
+      settings: { targetScore: 12, mode: options.mode ?? 'todos' },
+      members,
+    },
     you: options.spectator ? { id: SPECTATOR.id, role: 'spectator', isHost: false } : { id: me, role: 'player', isHost: me === 'p0' },
     game: viewFor(state, options.spectator ? null : me),
     timer: pending.length === 0 ? null : { remainingMs: options.remainingMs ?? 11000, totalMs: 15000, players: pending },
@@ -171,7 +219,45 @@ function snapshot(state, options = {}) {
 }
 
 /** @param {Mesa} mesa @param {SnapshotOptions} [options] @returns {GalleryState} */
-const still = (mesa, options) => ({ snapshots: [snapshot(mesa.state, options)], pauseMs: () => 0 });
+const still = (mesa, options) => ({ snapshots: [snapshot(mesa.state, { mode: mesa.mode, ...options })], pauseMs: () => 0 });
+
+/**
+ * The room before any card is dealt: who is at the table, and what the host has chosen for the match.
+ * @param {Object} options
+ * @param {RoomMode} options.mode
+ * @param {string[]} options.nomes seat order; the first one opened the room
+ * @param {string} [options.me] whose screen this is (default the host, p0)
+ * @param {string[]} [options.assistindo] names of people waiting for a chair
+ * @param {TargetScore} [options.targetScore]
+ * @param {string[]} [options.offline] ids of members whose connection dropped
+ * @returns {GalleryState}
+ */
+function sala(options) {
+  const offline = options.offline ?? [];
+  /** @type {Member[]} */
+  const members = options.nomes.map((name, seat) => ({
+    id: `p${seat}`, name, role: 'player', connected: !offline.includes(`p${seat}`), isHost: seat === 0,
+  }));
+  (options.assistindo ?? []).forEach((name, index) => {
+    members.push({ id: `e${index}`, name, role: 'spectator', connected: true, isHost: false });
+  });
+  const me = options.me ?? 'p0';
+  const mine = members.find((member) => member.id === me);
+  return {
+    snapshots: [{
+      seq: 1,
+      room: { code: 'K7M4QX', phase: 'lobby', settings: { targetScore: options.targetScore ?? 12, mode: options.mode }, members },
+      you: { id: me, role: mine?.role ?? 'spectator', isHost: mine?.isHost ?? false },
+      game: null,
+      timer: null,
+      events: [],
+      connection: 'online',
+      error: null,
+      receivedAt: Date.now(),
+    }],
+    pauseMs: () => 0,
+  };
+}
 
 // ------------------------------------------------------------------------------------------ scenarios
 
@@ -211,6 +297,14 @@ function tresJogadores(dealer = 2) {
   return mesa;
 }
 
+/** Four in two pairs: seats alternate, so I (Gabriel) play with Duda against Bruninho and Marcão. */
+const DUPLAS = [NOMES[0], NOMES[1], NOMES[5], NOMES[4]];
+
+/** @param {number} dealer @param {number[]} [pontos] @returns {Mesa} */
+function quatroEmDuplas(dealer, pontos = [6, 4, 6, 4]) {
+  return mesaCom(DUPLAS, pontos, dealer, 'duplas');
+}
+
 /** @type {Record<string, () => GalleryState>} */
 const BUILDERS = {
   '2-jogadores': () => {
@@ -228,6 +322,25 @@ const BUILDERS = {
     const mesa = mesaCom(NOMES.slice(0, 4), [2, 0, 5, 3], 3);
     mesa.deal({ 0: 'Jc 4o 6p', 1: '7c Qe 2o', 2: 'Kp 3e 5c', 3: 'Ae 6o 4p' }, '6e');
     mesa.run('p0 Jc', 'p1 Qe');
+    return still(mesa);
+  },
+  'duplas-minha-vez': () => {
+    // Duda (my pair, across the table) opened and Marcão covered: the hand comes back to me.
+    const mesa = quatroEmDuplas(1);
+    mesa.deal({ 0: '3c Qp 7o', 1: 'Ke 5o 4c', 2: '2e 6p Jo', 3: 'Ac 4e 7p' }, '6e');
+    mesa.run('p2 2e', 'p3 Ac');
+    return still(mesa);
+  },
+  'duplas-pedido': () => {
+    // Bruninho opens the hand asking for truco: his pair asks together, mine answers together.
+    const mesa = quatroEmDuplas(0);
+    mesa.deal({ 0: '3c Qp 7o', 1: 'Ke 5o 4c', 2: '2e 6p Jo', 3: 'Ac 4e 7p' }, '6e');
+    mesa.run('p1 truco');
+    return still(mesa);
+  },
+  'duplas-mao-da-outra': () => {
+    const mesa = quatroEmDuplas(3, [5, 7, 5, 7]);
+    mesa.handFor(1, 3);
     return still(mesa);
   },
   '5-jogadores': () => still(cincoNaSegundaRodada()),
@@ -313,6 +426,20 @@ const BUILDERS = {
     return { snapshots: [snapshot(state), snapshot(state, { seq: 2, events })], pauseMs: () => 0, tauntMs: 600000 };
   },
   'nomes-longos': () => still(seteNaSegundaRodada(NOMES_LONGOS), { offline: ['p2'] }),
+  'final-duplas': () => {
+    const mesa = quatroEmDuplas(1, [9, 5, 9, 5]);
+    mesa.handFor(0, 3);
+    return still(mesa);
+  },
+  'final-todos': () => {
+    const mesa = mesaCom([NOMES[0], NOMES[1], NOMES[5]], [5, 9, 8], 1);
+    mesa.handFor(1, 3);
+    return still(mesa);
+  },
+  'sala-todos': () => sala({ mode: 'todos', nomes: NOMES.slice(0, 5) }),
+  'sala-duplas': () => sala({ mode: 'duplas', nomes: DUPLAS }),
+  'sala-duplas-faltando': () => sala({ mode: 'duplas', nomes: DUPLAS.slice(0, 3) }),
+  'sala-1x1-convidado': () => sala({ mode: '1x1', nomes: [NOMES[0], NOMES[1]], me: 'p1', targetScore: 6 }),
   'antes-da-primeira-mao': () => still(new Mesa(NOMES.slice(0, 5), 1)),
   'fim-de-partida': () => {
     const mesa = mesaCom([NOMES[0], NOMES[1], NOMES[5]], [5, 11, 8], 1);

@@ -2,19 +2,20 @@
 // view; the only thing derived here is which card is leading the round on the table.
 
 import { isManilha, strength } from '../engine/cards.js';
-import { SEGREDO, grito, lista, nomeDaCarta, pontos } from './textos.js';
+import { SEGREDO, grito, lista, maiuscula, nomeDaCarta, nomeDoTime, pontos } from './textos.js';
 
 /** @typedef {import('../net/types.js').RoomSnapshot} RoomSnapshot */
 /** @typedef {import('../engine/types.js').View} View */
 /** @typedef {import('../engine/types.js').ViewHand} ViewHand */
 /** @typedef {import('../engine/types.js').ViewPlay} ViewPlay */
+/** @typedef {import('../engine/types.js').ViewRound} ViewRound */
 /** @typedef {import('./icones.js').NomeIcone} NomeIcone */
 
 /**
  * One state tag inside a plate. `short` always fits; `long` is used where the plate is wide. For kind
  * 'tempo' the plate appends the seconds left to both.
  * @typedef {Object} TagModel
- * @property {'tempo' | 'pediu' | 'respondeu' | 'correu' | 'saiu' | 'caiu' | 'levou' | 'rodada' | 'aumento' | 'voce'} kind
+ * @property {'tempo' | 'pediu' | 'respondeu' | 'correu' | 'saiu' | 'caiu' | 'levou' | 'rodada' | 'aumento' | 'voce' | 'dupla'} kind
  * @property {string} short
  * @property {string} long
  * @property {'anil' | 'giz' | 'gema'} tone
@@ -36,6 +37,9 @@ import { SEGREDO, grito, lista, nomeDaCarta, pontos } from './textos.js';
  * @property {boolean} disconnected
  * @property {boolean} acting must act now: the yolk ring
  * @property {boolean} dealer
+ * @property {number | null} pairMark which pair this seat belongs to, for the mark on the plate; null when
+ *   nobody plays in pairs (every other mode leaves the plates exactly as they were)
+ * @property {boolean} myPair the viewer's own pair: this seat is the viewer or the viewer's partner
  * @property {TagModel | null} tag
  * @property {TableCardModel | null} card the card in this player's slot
  * @property {boolean} waiting still has to play in the open round: the empty slot is outlined
@@ -44,9 +48,12 @@ import { SEGREDO, grito, lista, nomeDaCarta, pontos } from './textos.js';
 /**
  * @typedef {Object} RaisePromptModel
  * @property {boolean} mustAnswer the viewer has to accept or run now
- * @property {string | null} caller name (untrusted text); null when the viewer made the call
+ * @property {string} who who is shouting, as the sign says it: "você pediu", "duda pediu", and in duplas the
+ *   pair that is raising, "duda e marcão pediram" (untrusted text)
  * @property {string} word TRUCO, SEIS, NOVE or DOZE
  * @property {number} to hand value if somebody accepts
+ * @property {string} acceptNote under "Aceitar"
+ * @property {string} runNote under "Correr": in duplas running takes the partner along
  * @property {string} label the whole call in one sentence, for screen readers
  */
 /**
@@ -65,6 +72,7 @@ import { SEGREDO, grito, lista, nomeDaCarta, pontos } from './textos.js';
 /**
  * @typedef {Object} TableModel
  * @property {string} matchKey changes when the seats change (a different match)
+ * @property {boolean} pairs the match is played by pairs, so results name a dupla and plates carry its mark
  * @property {boolean} spectator
  * @property {boolean} online
  * @property {string} code
@@ -118,6 +126,35 @@ export function tableModel(snapshot) {
   const connected = new Map(room.members.map((member) => [member.id, member.connected]));
   /** @param {string | null} id */
   const nameOf = (id) => players.find((player) => player.id === id)?.name ?? '';
+  // Teams: in every mode but duplas each player is a team of one, so everything below reads the same as it
+  // always did — a "team" result is that player's result.
+  const pairs = game.teams.some((team) => team.length > 1);
+  const myTeam = game.yourTeam;
+  /** @type {Map<string, number>} */
+  const teamById = new Map();
+  game.teams.forEach((ids, team) => ids.forEach((id) => teamById.set(id, team)));
+  /** @param {string | null} id @returns {number | null} */
+  const teamOf = (id) => (id === null ? null : teamById.get(id) ?? null);
+  /** @param {number | null} team @returns {readonly string[]} the team's players, in seat order */
+  const idsOfTeam = (team) => (team === null ? [] : game.teams[team] ?? []);
+  /** @param {number | null} team @returns {string[]} the names of the team's players, in seat order */
+  const namesOfTeam = (team) => idsOfTeam(team).map((id) => nameOf(id));
+  /** @param {number | null} team @returns {string} "Duda", or "a dupla de Duda e Marcão" */
+  const teamName = (team) => nomeDoTime(namesOfTeam(team));
+  /** @param {number | null} team @returns {string} the short way to name the side: "Duda", "Duda e Marcão" */
+  const teamShort = (team) => lista(namesOfTeam(team));
+  /**
+   * The round tracker has room for about ten characters, and in duplas there are only ever two sides: the
+   * viewer's and the other one. Spectators get the pairs numbered the way the lobby numbers them.
+   * @param {number | null} team
+   * @returns {string}
+   */
+  const teamTag = (team) => {
+    if (!pairs) return namesOfTeam(team)[0] ?? '';
+    if (team === null) return '';
+    if (myTeam === null) return `dupla ${team + 1}`;
+    return team === myTeam ? 'sua dupla' : 'a outra';
+  };
   const pending = live ? (raise ? raise.waiting : hand.turn === null ? [] : [hand.turn]) : [];
   const onTable = hand === null ? null : roundOnTable(hand, live);
   const handWinner = !live && hand !== null && game.lastHand?.hand === hand.number ? game.lastHand : null;
@@ -141,6 +178,8 @@ export function tableModel(snapshot) {
       disconnected: !player.removed && connected.get(id) === false,
       acting: !mine && pending.includes(id),
       dealer: !player.removed && dealerId === id,
+      pairMark: pairs ? teamOf(id) : null,
+      myPair: pairs && myTeam !== null && teamOf(id) === myTeam,
       tag: seatTag(player, mine),
       card: play && hand ? {
         id: play.card,
@@ -169,16 +208,20 @@ export function tableModel(snapshot) {
     }
     if (live && raise === null && hand.turn === id && !mine) return tag('tempo', '', { long: 'joga', tone: 'gema' });
     if (connected.get(id) === false) return tag('caiu', 'caiu', { icon: 'sem-sinal' });
-    if (handWinner !== null && handWinner.winner === id) {
+    const team = teamOf(id);
+    if (handWinner !== null && handWinner.winnerTeam !== null && handWinner.winnerTeam === team) {
       return tag('levou', 'levou', { long: `levou +${handWinner.value}`, tone: 'giz', icon: 'check' });
     }
-    const won = hand === null ? -1 : hand.rounds.findIndex((round) => round.winner === id);
+    const won = hand === null ? -1 : hand.rounds.findIndex((round) => round.winnerTeam !== null && round.winnerTeam === team);
     if (won !== -1) return tag('rodada', `${won + 1}ª`, { tone: 'giz', icon: 'check' });
     if (hand !== null && hand.lastRaiser === id && hand.value > 1) {
       const word = grito(hand.value).toLowerCase();
       return tag('aumento', word, { long: `pediu ${word}`, tone: 'giz' });
     }
-    return mine ? tag('voce', 'você') : null;
+    if (mine) return tag('voce', 'você');
+    // Nothing else to say about this seat: in duplas, saying it is my pair is the most useful thing there is.
+    if (pairs && myTeam !== null && team === myTeam) return tag('dupla', 'dupla', { long: 'sua dupla', tone: 'giz' });
+    return null;
   };
 
   const anchor = spectator ? 0 : myIndex;
@@ -206,12 +249,13 @@ export function tableModel(snapshot) {
 
   return {
     matchKey: players.map((player) => player.id).join('|'),
+    pairs,
     spectator,
     online,
     code: room.code,
     handNumber: hand?.number ?? game.handNumber,
     target,
-    rounds: roundCells(hand, live, nameOf),
+    rounds: roundCells(hand, live, (round) => teamTag(round.winnerTeam)),
     me,
     others: ordered.slice(1).map(seat),
     value: hand?.value ?? 1,
@@ -259,9 +303,13 @@ export function tableModel(snapshot) {
     if (!live) return hand === null ? 'Embaralhando as cartas…' : 'Embaralhando a próxima mão…';
     if (raise !== null) {
       if (secretHint) return SEGREDO;
-      const left = raise.waiting.length === 1 ? 'Falta 1 resposta.' : `Faltam ${raise.waiting.length} respostas.`;
+      // One answer binds a whole team, so what is missing is counted in sides, not in people.
+      const sides = new Set(raise.waiting.map(teamOf)).size;
+      const left = sides === 1 ? 'Falta 1 resposta.' : `Faltam ${sides} respostas.`;
       if (raise.myAnswer !== null) return `${raise.myAnswer ? 'Você aceitou' : 'Você correu'}. ${left}`;
+      if (pairs && meId !== null && raise.answered.includes(meId)) return `Sua dupla já respondeu. ${left}`;
       const names = raise.answered.map(nameOf);
+      if (pairs && names.length > 0) return `${maiuscula(teamName(teamOf(raise.answered[0])))} já respondeu.`;
       if (names.length > 2) return `${names.length} já responderam. ${left}`;
       return `${lista(names)} já ${names.length === 1 ? 'respondeu' : 'responderam'}.`;
     }
@@ -276,15 +324,19 @@ export function tableModel(snapshot) {
    * @returns {RaisePromptModel}
    */
   function raisePrompt(current, pendingRaise) {
-    const mine = pendingRaise.caller === meId;
     const word = grito(pendingRaise.value);
-    const who = mine ? 'Você pediu' : `${nameOf(pendingRaise.caller)} pediu`;
+    // A person shouts, but in duplas the raise belongs to the pair: both of them are on the hook for it.
+    const callerIds = pairs ? idsOfTeam(pendingRaise.callerTeam) : [pendingRaise.caller];
+    const callers = callerIds.map((id) => (id === meId ? 'você' : nameOf(id)));
+    const who = `${lista(callers)} ${callers.length > 1 ? 'pediram' : 'pediu'}`;
     return {
       mustAnswer: pendingRaise.mustAnswer,
-      caller: mine ? null : nameOf(pendingRaise.caller),
+      who,
       word,
       to: pendingRaise.value,
-      label: `${who} ${word.toLowerCase()}: a mão sobe de ${current.value} pra ${pendingRaise.value}.`,
+      acceptNote: `vale ${pendingRaise.value}`,
+      runNote: pairs ? 'a dupla sai' : 'fora da mão',
+      label: `${callers[0] === 'você' ? maiuscula(who) : who} ${word.toLowerCase()}: a mão sobe de ${current.value} pra ${pendingRaise.value}.`,
     };
   }
 
@@ -292,28 +344,37 @@ export function tableModel(snapshot) {
   function result() {
     if (game === null) return null;
     if (game.phase === 'over' && game.result !== null) {
-      const winner = players.find((player) => player.id === game.result?.winner);
-      const mine = winner?.id === meId;
+      const team = game.result.winnerTeam;
+      const winner = players.find((player) => teamOf(player.id) === team);
+      const mine = myTeam !== null && team === myTeam;
+      const alone = game.result.reason === 'abandon';
       return {
-        title: mine ? 'Você levou a partida!' : `${winner?.name ?? ''} levou a partida!`,
-        detail: game.result.reason === 'abandon' ? 'Sobrou sozinho na mesa.' : `Chegou a ${pontos(winner?.score ?? 0)}.`,
+        title: mine
+          ? `${pairs ? 'Sua dupla' : 'Você'} levou a partida!`
+          : `${pairs ? `${maiuscula(teamShort(team))} levaram` : `${winner?.name ?? ''} levou`} a partida!`,
+        detail: alone
+          ? pairs ? 'A outra dupla saiu da mesa.' : 'Sobrou sozinho na mesa.'
+          : `Chegou a ${pontos(winner?.score ?? 0)}.`,
         value: winner?.score ?? 0,
         capText: String(winner?.score ?? 0),
         unit: 'pontos',
         mine,
-        key: `fim:${winner?.id ?? ''}`,
+        key: `fim:${team}`,
       };
     }
     if (handWinner === null) return null;
-    const { winner, value, reason } = handWinner;
-    const mine = winner !== null && winner === meId;
+    const { winnerTeam, value, reason } = handWinner;
+    const mine = myTeam !== null && winnerTeam === myTeam;
     const gain = `+${pontos(value)}`;
     let detail = `Ganhou nas rodadas: ${gain}.`;
     if (reason === 'allRan') detail = `Ninguém encarou o pedido: ${gain}.`;
     else if (reason === 'lastStanding') detail = `Todo mundo correu: ${gain}.`;
     else if (reason === 'allTied') detail = 'Três rodadas empatadas. Ninguém pontua.';
+    let title = 'Melou: ninguém levou.';
+    if (winnerTeam !== null && mine) title = pairs ? 'Sua dupla levou a mão!' : 'Você levou a mão!';
+    else if (winnerTeam !== null) title = pairs ? `${maiuscula(teamShort(winnerTeam))} levaram a mão.` : `${teamShort(winnerTeam)} levou a mão.`;
     return {
-      title: winner === null ? 'Melou: ninguém levou.' : mine ? 'Você levou a mão!' : `${nameOf(winner)} levou a mão.`,
+      title,
       detail,
       value,
       capText: value === 0 ? '0' : `+${value}`,
@@ -332,6 +393,7 @@ export function tableModel(snapshot) {
       else if (hand !== null && hand.ran.includes(player.id)) note = 'correu';
       else if (connected.get(player.id) === false) note = 'caiu';
       else if (player.id === meId) note = 'você';
+      else if (pairs && myTeam !== null && teamOf(player.id) === myTeam) note = 'sua dupla';
       else if (player.id === dealerId) note = 'deu';
       return { id: player.id, name: player.name, score: player.score, note, leader: best > 0 && player.score === best };
     });
@@ -357,8 +419,8 @@ export function tableModel(snapshot) {
       say([nameOf(id)], players.find((player) => player.id === id)?.removed ? ' saiu da partida.' : ' correu.');
     }
     current.rounds.forEach((round, index) => {
-      if (round.winner === null) say(`Melou: a ${index + 1}ª rodada empatou.`);
-      else say([nameOf(round.winner)], ` levou a ${index + 1}ª rodada.`);
+      if (round.winnerTeam === null) say(`Melou: a ${index + 1}ª rodada empatou.`);
+      else say([pairs ? maiuscula(teamName(round.winnerTeam)) : nameOf(round.winner)], ` levou a ${index + 1}ª rodada.`);
     });
     for (const player of players) {
       if (!player.removed && connected.get(player.id) === false) say([player.name], ' caiu. A cadeira fica guardada.');
@@ -372,8 +434,11 @@ export function tableModel(snapshot) {
       if (current.turn === meId) say(['Sua vez.']);
       else say('Vez de ', [nameOf(current.turn)], '.');
     } else if (handWinner !== null) {
-      if (handWinner.winner === null) say('Ninguém levou a mão.');
-      else say([nameOf(handWinner.winner)], ` levou a mão: +${pontos(handWinner.value)}.`);
+      if (handWinner.winnerTeam === null) say('Ninguém levou a mão.');
+      else {
+        const quem = pairs ? maiuscula(teamName(handWinner.winnerTeam)) : namesOfTeam(handWinner.winnerTeam)[0] ?? '';
+        say([quem], ` levou a mão: +${pontos(handWinner.value)}.`);
+      }
     }
     lines[lines.length - 1].now = true;
     return lines;
@@ -417,13 +482,13 @@ function leading(hand) {
 /**
  * @param {ViewHand | null} hand
  * @param {boolean} live
- * @param {(id: string | null) => string} nameOf
+ * @param {(round: ViewRound) => string} whoWon the player, or the pair, that took the round
  * @returns {RoundCell[]}
  */
-function roundCells(hand, live, nameOf) {
+function roundCells(hand, live, whoWon) {
   return [0, 1, 2].map((index) => {
     const round = hand?.rounds[index];
-    if (round) return round.winner === null ? { state: 'melou', who: 'melou' } : { state: 'ganha', who: nameOf(round.winner) };
+    if (round) return round.winnerTeam === null ? { state: 'melou', who: 'melou' } : { state: 'ganha', who: whoWon(round) };
     return { state: live && hand !== null && index === hand.rounds.length ? 'agora' : 'futura', who: '' };
   });
 }
@@ -447,8 +512,12 @@ export function banner(connection) {
  */
 export function eventNews(snapshot) {
   const players = snapshot.game?.players ?? [];
+  const teams = snapshot.game?.teams ?? [];
+  const pairs = teams.some((team) => team.length > 1);
   /** @param {string | null} id */
   const nameOf = (id) => players.find((player) => player.id === id)?.name ?? '';
+  /** @param {number} team @returns {string} the player, or the pair that took it */
+  const teamNames = (team) => lista((teams[team] ?? []).map(nameOf));
   /** @type {string[]} */
   const news = [];
   for (const event of snapshot.events) {
@@ -456,13 +525,16 @@ export function eventNews(snapshot) {
       news.push(`${nameOf(event.playerId)} pediu ${grito(event.value).toLowerCase()}!`);
     } else if (event.type === 'trucoResolved') {
       const ran = event.ran.map(nameOf);
-      if (event.accepted.length === 0) news.push(`Ninguém encarou. ${nameOf(event.caller)} leva a mão.`);
+      const caller = pairs ? teamNames(teams.findIndex((team) => team.includes(event.caller))) : nameOf(event.caller);
+      if (event.accepted.length === 0) news.push(`Ninguém encarou. ${caller} ${pairs ? 'levam' : 'leva'} a mão.`);
       else if (ran.length === 0) news.push(`A mesa topou: vale ${event.value}.`);
       else news.push(`A mesa topou: vale ${event.value}. ${lista(ran)} ${ran.length === 1 ? 'correu' : 'correram'}.`);
     } else if (event.type === 'trucoCancelled') {
       news.push(`${nameOf(event.caller)} saiu: o pedido não valeu.`);
     } else if (event.type === 'roundEnded') {
-      news.push(event.winner === null ? `Melou: a ${event.round + 1}ª rodada empatou.` : `${nameOf(event.winner)} levou a ${event.round + 1}ª rodada.`);
+      news.push(event.winnerTeam === null
+        ? `Melou: a ${event.round + 1}ª rodada empatou.`
+        : `${pairs ? teamNames(event.winnerTeam) : nameOf(event.winner)} ${pairs ? 'levaram' : 'levou'} a ${event.round + 1}ª rodada.`);
     } else if (event.type === 'playerRemoved') {
       news.push(`${nameOf(event.playerId)} saiu da partida.`);
     }

@@ -116,6 +116,10 @@ function showLobby(snapshot) {
       onTarget: (target) => {
         if (latest?.room.settings.targetScore !== target) send((room) => room.setTargetScore(target));
       },
+      onMode: (mode) => {
+        if (latest?.room.settings.mode !== mode) send((room) => room.setMode(mode));
+      },
+      onSwapTeams: () => send((room) => room.swapTeams()),
       onKick: (member) => openConfirm({
         title: `Tirar ${member.name}?`,
         text: 'Quem é tirado da mesa não consegue voltar pra ela.',

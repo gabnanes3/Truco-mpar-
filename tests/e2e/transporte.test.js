@@ -253,7 +253,7 @@ step('a partida de cinco jogadores vai até o fim, com jogadas válidas ao acaso
   const result = game === null ? null : game.result;
   if (game === null || result === null) assert.fail('a partida terminou sem resultado');
   assert.equal(result.reason, 'score');
-  assert.deepEqual(game.players.filter((player) => player.score >= game.targetScore).map((player) => player.id), [result.winner]);
+  assert.deepEqual(game.players.filter((player) => player.score >= game.targetScore).map((player) => player.id), game.teams[result.winnerTeam]);
   for (const final of finals) {
     assert.equal(final.connection, 'online');
     assert.deepEqual(final.game?.players, game.players);

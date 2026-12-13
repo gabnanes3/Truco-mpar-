@@ -280,6 +280,28 @@
 
 .placa[data-vez] { box-shadow: 0 0 0 2px var(--breu), 0 0 0 4.5px var(--gema); }
 
+/* ---------- duplas: as duas placas de uma dupla levam o mesmo fio no alto ----------
+   O fio é cheio numa dupla e picotado na outra (não é só a cor que separa), e fica em creme na minha. */
+.placa[data-dupla] { padding-top: 11px; }
+.placa__dupla {
+  position: absolute;
+  left: 7px;
+  right: 7px;
+  top: 5px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--anil-luz);
+  opacity: 0.72;
+}
+.placa[data-dupla="1"] .placa__dupla { border-radius: 0; background: repeating-linear-gradient(90deg, var(--anil-luz) 0 4px, transparent 4px 7px); }
+.placa[data-minha-dupla] .placa__dupla { background: var(--creme); opacity: 1; }
+.placa[data-dupla="1"][data-minha-dupla] .placa__dupla { background: repeating-linear-gradient(90deg, var(--creme) 0 4px, transparent 4px 7px); }
+.placa[data-minha-dupla]::after { border-color: rgba(247, 239, 221, 0.78); }
+.placa[data-estado="correu"] .placa__dupla, .placa[data-estado="saiu"] .placa__dupla { background: var(--giz-3); opacity: 0.8; }
+.placa[data-estado="correu"][data-dupla="1"] .placa__dupla, .placa[data-estado="saiu"][data-dupla="1"] .placa__dupla {
+  background: repeating-linear-gradient(90deg, var(--giz-3) 0 4px, transparent 4px 7px);
+}
+
 /* ---------- minha vaga, no pé da mesa ---------- */
 .vaga--minha {
   position: absolute;
@@ -541,6 +563,9 @@
 }
 @media (min-width: 380px) {
   .placa__nome { font-stretch: 72%; }
+  /* numa mesa de quatro a placa do parceiro tem espaço pra dizer por extenso de quem é a dupla */
+  .mesa[data-k="3"] .etq[data-tipo="dupla"] .etq__longo { display: inline; }
+  .mesa[data-k="3"] .etq[data-tipo="dupla"] .etq__curto { display: none; }
 }
 @media (min-width: 500px) {
   .mesa__tampo { inset: 0 6px; border-radius: 44px; }
@@ -615,6 +640,8 @@
   .app--mesa .lugar[data-dlado="dir"] { flex-direction: row-reverse; }
   .app--mesa .lugar[data-dlado="topo"] { flex-direction: column; }
   .app--mesa .placa { width: var(--pw); min-height: 54px; padding: 8px 11px; gap: 6px; border-radius: 9px; align-items: flex-start; }
+  .app--mesa .placa[data-dupla] { padding-top: 14px; }
+  .app--mesa .placa__dupla { left: 10px; right: 10px; top: 6px; }
   .app--mesa .placa::after { inset: 3px; border-radius: 6px; }
   .app--mesa .placa__nome { font-size: 15.5px; font-stretch: 84%; }
   .app--mesa .placa__linha { flex-direction: row; }
@@ -643,6 +670,8 @@
   .app--mesa .manilha-rot b { min-width: 19px; height: 19px; font-size: 15px; line-height: 19px; }
   .app--mesa .vaga__nota { font-size: 14px; top: calc(100% + 10px); }
   .app--mesa .lugar .vaga__nota { left: 50%; right: auto; transform: translateX(-50%); }
+  /* na mesa redonda sobra espaço: a anotação volta pra baixo da carta, inclusive na cadeira de cima */
+  .app--mesa .mesa .lugar[data-lado="topo"] .vaga__nota { left: 50%; right: auto; top: calc(100% + 10px); transform: translateX(-50%); }
   .app--mesa .vaga--minha .vaga__nota { left: calc(100% + 16px); top: 50%; }
   .app--mesa .giz-anel { stroke-width: 1.7; }
 }
