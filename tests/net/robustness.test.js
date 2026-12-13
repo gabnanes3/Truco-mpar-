@@ -46,7 +46,8 @@ describe('malformed and unauthorised messages', () => {
       { type: 'play', playerId: 'player-bia', card: biaCards[0] }, { t: 'remove', playerId: 'player-bia' },
       // The host's buttons.
       { t: 'start' }, { t: 'newMatch' }, { t: 'kick', playerId: 'player-bia' }, { t: 'kick', playerId: 'player-ana' },
-      { t: 'setTarget', target: 6 }, { t: 'deal', deck: fullDeck() },
+      { t: 'setTarget', target: 6 }, { t: 'setMode', mode: 'duplas' }, { t: 'swapTeams' },
+      { t: 'deal', deck: fullDeck() },
       // Garbage, small and huge.
       null, 0, 'play', [], {}, { t: null }, { t: 'play', card: null }, { t: ['play'] }, { t: 'state', seq: 1 },
       { t: 'play', card: 'x'.repeat(300000) }, { t: 'taunt', id: 'y'.repeat(300000) },

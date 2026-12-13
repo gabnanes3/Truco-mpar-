@@ -73,7 +73,13 @@ describe('a guest that drops', () => {
     table.settle();
     const resolved = table.snap('Caio').events.find((event) => event.type === 'trucoResolved');
     assert.deepEqual(resolved, {
-      type: 'trucoResolved', caller: 'player-ana', accepted: ['player-caio'], ran: ['player-bia'], value: 3,
+      type: 'trucoResolved',
+      caller: 'player-ana',
+      accepted: ['player-caio'],
+      ran: ['player-bia'],
+      acceptedTeams: [2],
+      ranTeams: [1],
+      value: 3,
     });
     assert.deepEqual(table.hand('Bia').myCards, []);
   });

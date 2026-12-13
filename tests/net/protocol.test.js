@@ -59,7 +59,8 @@ describe('messages from a guest', () => {
     const valid = [
       { t: 'ping' }, { t: 'play', card: '3p' }, { t: 'truco' }, { t: 'respond', accept: false },
       { t: 'taunt', id: TAUNTS[0].id }, { t: 'leave' }, { t: 'start' }, { t: 'kick', playerId }, { t: 'newMatch' },
-      { t: 'setTarget', target: 9 },
+      { t: 'setTarget', target: 9 }, { t: 'setMode', mode: 'duplas' }, { t: 'setMode', mode: '1x1' },
+      { t: 'setMode', mode: 'todos' }, { t: 'swapTeams' },
     ];
     for (const message of valid) assert.deepEqual(parseClientMessage(message), message);
   });
@@ -73,6 +74,8 @@ describe('messages from a guest', () => {
       { t: 'taunt', id: 'free text' }, { t: 'taunt', id: 3 }, { t: 'taunt', text: 'oi' },
       { t: 'kick', playerId: '' }, { t: 'kick', playerId: 'a b' }, { t: 'kick' },
       { t: 'setTarget', target: 7 }, { t: 'setTarget', target: '12' }, { t: 'setTarget' },
+      { t: 'setMode', mode: 'solo' }, { t: 'setMode', mode: 'DUPLAS' }, { t: 'setMode', mode: 2 }, { t: 'setMode' },
+      { t: 'setMode', mode: 'duplas', target: 6 }, { t: 'swapTeams', mode: 'duplas' },
       { ...hello, secret: 'short' }, { ...hello, playerId: 'no spaces allowed' }, { ...hello, attempt: -1 },
       { ...hello, attempt: 1.5 }, { ...hello, name: 'x'.repeat(5000) }, { ...hello, name: 5 }, { ...hello, more: true },
       { t: 'hello' }, { t: 'hello', v: 'one' },
@@ -101,10 +104,13 @@ describe('messages from the host', () => {
       null, 'state', {}, { t: 'pong', x: 1 }, { t: 'bye', reason: 'because' }, { t: 'bye' },
       { ...good, seq: -1 }, { ...good, seq: '4' }, { ...good, extra: 1 }, { ...good, events: 'none' }, { ...good, events: [3] },
       { ...good, room: { ...good.room, phase: 'party' } }, { ...good, room: { ...good.room, code: 'abc' } },
-      { ...good, room: { ...good.room, settings: { targetScore: 10 } } },
+      { ...good, room: { ...good.room, settings: { targetScore: 10, mode: 'todos' } } },
+      { ...good, room: { ...good.room, settings: { targetScore: 12 } } },
+      { ...good, room: { ...good.room, settings: { targetScore: 12, mode: 'solo' } } },
       { ...good, room: { ...good.room, members: [{ id: 'player-x' }] } },
       { ...good, you: { id: 'player-bia', role: 'boss', isHost: false } }, { ...good, timer: { remainingMs: -5 } },
       { ...good, game: 'none' }, { ...good, game: { ...good.game, players: 'all' } },
+      { ...good, game: { ...good.game, teams: 'two' } }, { ...good, game: { ...good.game, teams: ['player-bia'] } },
       { ...good, game: { ...good.game, hand: { ...good.game?.hand, myCards: ['zz'] } } },
     ];
     for (const message of damaged) assert.equal(parseHostMessage(message), null, JSON.stringify(message)?.slice(0, 80));

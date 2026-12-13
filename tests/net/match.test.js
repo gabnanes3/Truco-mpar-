@@ -20,6 +20,31 @@ function assertAlive(table) {
   assert.notEqual(room.deadlineTimer, null, 'a running match has its timer armed');
 }
 
+/**
+ * What playing in pairs must look like from the outside, at every step of a duplas match.
+ * @param {Table} table
+ * @param {string[][]} pairs team id → the ids of its players
+ */
+function assertPairs(table, pairs) {
+  const game = table.snap('Ana').game;
+  if (game === null || game === undefined) return;
+  assert.deepEqual(game.teams, pairs);
+  /** @param {string} id */
+  const teamOf = (id) => pairs.findIndex((team) => team.includes(id));
+  for (const team of pairs) {
+    /** @type {(number | undefined)[]} */
+    const scores = team.map((id) => game.players.find((player) => player.id === id)?.score);
+    assert.equal(new Set(scores).size, 1, `the pair ${team.join(' + ')} must share one score`);
+  }
+  const raise = game.hand?.raise ?? null;
+  if (raise !== null) {
+    assert.deepEqual(raise.waiting.filter((id) => teamOf(id) === raise.callerTeam), [], 'the caller pair never answers');
+    // The clock runs for exactly whoever still owes an answer: either of the two partners may give it.
+    const timed = table.snap('Ana').timer?.players ?? [];
+    assert.deepEqual([...timed].sort(), [...raise.waiting].sort());
+  }
+}
+
 describe('a whole match over the network', () => {
   for (const [players, targetScore, seed] of /** @type {[number, 6 | 9 | 12, number][]} */ ([[3, 6, 11], [5, 9, 12], [7, 12, 13]])) {
     it(`${players} clients playing at random reach the end (target ${targetScore}) and agree on everything public`, () => {
@@ -47,10 +72,11 @@ describe('a whole match over the network', () => {
       }
 
       const final = table.snap('Ana');
-      const winner = final.game?.players.find((player) => player.id === final.game?.result?.winner);
+      const champions = final.game?.teams[final.game.result?.winnerTeam ?? -1] ?? [];
+      const scores = final.game?.players.filter((player) => champions.includes(player.id)) ?? [];
       assert.equal(final.room.phase, 'ended');
       assert.equal(final.game?.result?.reason, 'score');
-      assert.ok(winner !== undefined && winner.score >= targetScore);
+      assert.ok(scores.length > 0 && scores.every((player) => player.score >= targetScore));
       assert.equal(final.game?.targetScore, targetScore);
       assert.equal(final.timer, null);
       for (const name of names) {
@@ -75,6 +101,78 @@ describe('a whole match over the network', () => {
       }
     });
   }
+
+  it('in duplas: four clients playing at random reach the end as two pairs', () => {
+    const table = new Table({ seed: 61, config: { handPauseMs: 300 } });
+    const names = ['Bia', 'Caio', 'Duda'];
+    table.joinAll(...names);
+    table.host.setMode('duplas');
+    table.host.setTargetScore(9);
+    table.host.start();
+    table.settle();
+    const everyone = ['Ana', ...names];
+    const pairs = [['player-ana', 'player-caio'], ['player-bia', 'player-duda']];
+    assert.deepEqual(table.snap('Duda').game?.teams, pairs);
+    assert.deepEqual(everyone.map((name) => table.snap(name).game?.yourTeam), [0, 1, 0, 1]);
+
+    const random = seededRandom(61);
+    /** @type {Record<string, number>} */
+    const eventsSeen = {};
+    table.host.subscribe((snapshot) => {
+      for (const event of snapshot.events) eventsSeen[event.type] = (eventsSeen[event.type] ?? 0) + 1;
+    });
+    let steps = 0;
+    while (table.snap('Ana').room.phase === 'match') {
+      steps += 1;
+      assert.ok(steps < 20000, 'the match did not end');
+      assertPairs(table, pairs);
+      const acted = everyone.filter((name) => actAtRandom(table.client(name), random)).length;
+      table.settle(acted > 0 ? 20 : 100);
+      assertAlive(table);
+    }
+
+    const final = table.snap('Ana');
+    const champions = pairs[final.game?.result?.winnerTeam ?? -1] ?? [];
+    assert.equal(final.room.phase, 'ended');
+    assert.equal(final.game?.result?.reason, 'score');
+    assert.equal(champions.length, 2);
+    for (const player of final.game?.players ?? []) {
+      assert.equal(player.score >= 9, champions.includes(player.id), `${player.id} scored ${player.score}`);
+    }
+    assert.equal(eventsSeen.matchEnded, 1);
+    assert.ok(eventsSeen.trucoResolved > 0 && eventsSeen.handEnded > 0);
+    for (const name of names) {
+      const theirs = table.snap(name);
+      assert.deepEqual([theirs.seq, theirs.room], [final.seq, final.room]);
+      assert.deepEqual(theirs.game?.players, final.game?.players);
+      assert.deepEqual(theirs.game?.result, final.game?.result);
+      assert.deepEqual(theirs.game?.teams, pairs);
+    }
+    table.assertSequences();
+  });
+
+  it('in 1x1: two clients play the same game two players always played', () => {
+    const table = new Table({ seed: 62, config: { handPauseMs: 300 } });
+    table.join('Bia');
+    table.host.setMode('1x1');
+    table.host.setTargetScore(6);
+    table.host.start();
+    table.settle();
+    assert.deepEqual(table.snap('Bia').game?.teams, [['player-ana'], ['player-bia']]);
+
+    const random = seededRandom(62);
+    for (let steps = 0; table.snap('Ana').room.phase === 'match'; steps += 1) {
+      assert.ok(steps < 20000, 'the match did not end');
+      const acted = ['Ana', 'Bia'].filter((name) => actAtRandom(table.client(name), random)).length;
+      table.settle(acted > 0 ? 20 : 100);
+      assertAlive(table);
+    }
+    const final = table.snap('Bia');
+    const winner = final.game?.teams[final.game.result?.winnerTeam ?? -1]?.[0];
+    assert.equal(final.game?.result?.reason, 'score');
+    assert.ok(final.game?.players.some((player) => player.id === winner && player.score >= 6));
+    assert.equal(final.room.settings.mode, '1x1');
+  });
 
   it('finishes by itself when every guest vanished and the host never touches the screen', () => {
     const table = new Table({ seed: 21 });

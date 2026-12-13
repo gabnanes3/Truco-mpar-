@@ -3,6 +3,7 @@
 
 import { checkInvariants } from '../engine/game.js';
 import { ROOM_MAX_AGE_MS } from './identity.js';
+import { isRoomMode, teamsForMode } from './modes.js';
 import { exactRecord, isCount, isPlayerId, isSecret, isTargetScore, normalizeCode } from './protocol.js';
 import { STORAGE_KEYS } from './storage.js';
 
@@ -10,6 +11,7 @@ import { STORAGE_KEYS } from './storage.js';
 /** @typedef {import('./types.js').RoomPhase} RoomPhase */
 /** @typedef {import('./types.js').MemberRole} MemberRole */
 /** @typedef {import('./types.js').TargetScore} TargetScore */
+/** @typedef {import('./types.js').RoomMode} RoomMode */
 /** @typedef {import('./storage.js').SafeStorage} SafeStorage */
 
 /**
@@ -29,11 +31,12 @@ import { STORAGE_KEYS } from './storage.js';
  */
 /**
  * @typedef {Object} HostSnapshot
- * @property {1} v
+ * @property {2} v the shape of this record: version 1 (before the room had a format) is not read back
  * @property {number} savedAt
  * @property {string} code
  * @property {RoomPhase} phase
  * @property {TargetScore} targetScore
+ * @property {RoomMode} mode the format of the match being played, or of the next one
  * @property {string} hostId
  * @property {MemberRecord[]} members players in seat order, then spectators in join order
  * @property {string[]} kicked identities that may not come back
@@ -42,7 +45,9 @@ import { STORAGE_KEYS } from './storage.js';
  * @property {Deadline | null} deadline
  */
 
-const SNAPSHOT_KEYS = ['v', 'savedAt', 'code', 'phase', 'targetScore', 'hostId', 'members', 'kicked', 'match', 'seq', 'deadline'];
+const SNAPSHOT_KEYS = [
+  'v', 'savedAt', 'code', 'phase', 'targetScore', 'mode', 'hostId', 'members', 'kicked', 'match', 'seq', 'deadline',
+];
 /** Tolerance for a clock that was set back a little between the save and the load. */
 const CLOCK_SLACK_MS = 60 * 1000;
 
@@ -52,8 +57,9 @@ const CLOCK_SLACK_MS = 60 * 1000;
  */
 export function parseHostSnapshot(value) {
   const top = exactRecord(value, SNAPSHOT_KEYS);
-  if (top === null || top.v !== 1 || typeof top.savedAt !== 'number' || !isCount(top.seq)) return null;
+  if (top === null || top.v !== 2 || typeof top.savedAt !== 'number' || !isCount(top.seq)) return null;
   if (normalizeCode(top.code) !== top.code || !isTargetScore(top.targetScore) || !isPlayerId(top.hostId)) return null;
+  if (!isRoomMode(top.mode)) return null;
   if (top.phase !== 'lobby' && top.phase !== 'match' && top.phase !== 'ended') return null;
   if (!Array.isArray(top.kicked) || !top.kicked.every(isPlayerId)) return null;
 
@@ -77,6 +83,9 @@ export function parseHostSnapshot(value) {
     if (checkInvariants(match).length > 0) return null;
     const state = /** @type {MatchState} */ (match);
     if ((state.phase === 'over') !== (top.phase === 'ended') || state.targetScore !== top.targetScore) return null;
+    // The match was created from the mode, and the mode cannot change while one exists: the teams must agree.
+    const teams = teamsForMode(top.mode, state.players.length) ?? state.players.map((_, seat) => seat);
+    if (state.teams.join() !== teams.join()) return null;
     // While the match runs, the seated members are exactly the players still in it.
     const playing = state.players.filter((player) => !player.removed).map((player) => player.id).sort();
     const seated = records.filter((member) => member.role === 'player').map((member) => member.id).sort();

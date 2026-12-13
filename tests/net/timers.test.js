@@ -98,7 +98,8 @@ describe('raise timeout', () => {
     table.clock.advance(150);
     const snapshot = table.snap(caller);
     assert.deepEqual(eventTypes(snapshot).filter((type) => type === 'trucoResolved' || type === 'handEnded'), ['trucoResolved', 'handEnded']);
-    assert.deepEqual(snapshot.game?.lastHand, { hand: 1, winner: identityOf(caller).playerId, value: 1, reason: 'allRan' });
+    const callerTeam = snapshot.game?.teams.findIndex((team) => team.includes(identityOf(caller).playerId));
+    assert.deepEqual(snapshot.game?.lastHand, { hand: 1, winnerTeam: callerTeam, value: 1, reason: 'allRan' });
     assert.equal(snapshot.game?.players.find((player) => player.id === identityOf(caller).playerId)?.score, 1);
     assert.equal(snapshot.timer, null);
   });

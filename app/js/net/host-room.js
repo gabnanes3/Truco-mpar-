@@ -4,11 +4,12 @@
 
 import { fullDeck } from '../engine/cards.js';
 import {
-  DEFAULT_TARGET, MAX_PLAYERS, MIN_PLAYERS, apply, createMatch, defaultAction, pendingPlayers, viewFor,
+  DEFAULT_TARGET, apply, createMatch, defaultAction, pendingPlayers, viewFor,
 } from '../engine/game.js';
 import { createEnv, shuffled } from './env.js';
 import { loadHostSnapshot } from './host-snapshot.js';
 import { clearLastRoom, saveLastRoom } from './identity.js';
+import { DEFAULT_MODE, canStart, modeRule, teamsForMode } from './modes.js';
 import {
   FALLBACK_NAME, MAX_SPECTATORS, cleanName, generateCode, isPlayerId, normalizeCode, parseClientMessage, uniqueName,
 } from './protocol.js';
@@ -25,6 +26,7 @@ import { TAUNT_COOLDOWN_MS } from './taunts.js';
 /** @typedef {import('./types.js').RoomError} RoomError */
 /** @typedef {import('./types.js').TimerInfo} TimerInfo */
 /** @typedef {import('./types.js').TargetScore} TargetScore */
+/** @typedef {import('./types.js').RoomMode} RoomMode */
 /** @typedef {import('./types.js').ConnectionState} ConnectionState */
 /** @typedef {import('./transport.js').Transport} Transport */
 /** @typedef {import('./transport.js').Connection} Connection */
@@ -139,6 +141,8 @@ export class HostRoom {
     this.phase = snapshot?.phase ?? 'lobby';
     /** @type {TargetScore} */
     this.targetScore = snapshot?.targetScore ?? DEFAULT_TARGET;
+    /** @type {RoomMode} */
+    this.mode = snapshot?.mode ?? DEFAULT_MODE;
     this.hostId = identity.playerId;
     /** @type {MemberRecord[]} players in seat order, then spectators in join order */
     this.members = snapshot?.members.map((member) => ({ ...member }))
@@ -274,6 +278,8 @@ export class HostRoom {
       kick: (playerId) => send({ t: 'kick', playerId }),
       newMatch: () => send({ t: 'newMatch' }),
       setTargetScore: (target) => send({ t: 'setTarget', target }),
+      setMode: (mode) => send({ t: 'setMode', mode }),
+      swapTeams: () => send({ t: 'swapTeams' }),
       close: () => this.run(() => this.close()),
     };
   }
@@ -428,7 +434,7 @@ export class HostRoom {
     } else {
       const seated = this.members.filter((other) => other.role === 'player').length;
       const watching = this.members.length - seated;
-      const seatFree = this.phase === 'lobby' && seated < MAX_PLAYERS;
+      const seatFree = this.phase === 'lobby' && seated < modeRule(this.mode).seats;
       if (!seatFree && watching >= MAX_SPECTATORS) {
         this.dismiss(link, 'full');
         return;
@@ -556,6 +562,10 @@ export class HostRoom {
         return isHost && this.newMatch();
       case 'setTarget':
         return isHost && this.setTarget(intent.target);
+      case 'setMode':
+        return isHost && this.setMode(intent.mode);
+      case 'swapTeams':
+        return isHost && this.swapTeams();
     }
   }
 
@@ -604,10 +614,11 @@ export class HostRoom {
   /** @returns {boolean} */
   start() {
     const players = this.members.filter((member) => member.role === 'player');
-    if (this.phase !== 'lobby' || players.length < MIN_PLAYERS) return false;
+    if (this.phase !== 'lobby' || !canStart(this.mode, players.length)) return false;
     this.match = createMatch(players.map(({ id, name }) => ({ id, name })), {
       dealerIndex: this.random.int(players.length),
       targetScore: this.targetScore,
+      teams: teamsForMode(this.mode, players.length),
     });
     this.phase = 'match';
     this.deal();
@@ -633,7 +644,7 @@ export class HostRoom {
     if (this.phase !== 'ended') return false;
     this.match = null;
     this.phase = 'lobby';
-    this.fillSeats();
+    this.reseat();
     this.commit();
     return true;
   }
@@ -650,6 +661,40 @@ export class HostRoom {
   }
 
   /**
+   * Changes the format of the next match. The roles follow the new seat count at once, so everybody can see
+   * who is going to play before it starts.
+   * @param {RoomMode} mode
+   * @returns {boolean}
+   */
+  setMode(mode) {
+    if (this.phase !== 'lobby') return false;
+    this.mode = mode;
+    this.reseat();
+    this.commit();
+    return true;
+  }
+
+  /**
+   * Rotates the last three seats ([a,b,c,d] -> [a,c,d,b]). The pairs of a `duplas` table are the seats by
+   * parity, so each rotation re-pairs everybody and three of them come back to the start: the host presses
+   * the button until the pairs are the wanted ones. It takes a full table — there are no pairs before that,
+   * and leaving the first seat alone is what keeps the host first in the room's order.
+   * @returns {boolean}
+   */
+  swapTeams() {
+    const { pairs, seats } = modeRule(this.mode);
+    const seated = this.members.filter((member) => member.role === 'player');
+    if (this.phase !== 'lobby' || !pairs || seated.length !== seats) return false;
+    const [first, second, third] = seated.slice(-3);
+    this.members = [
+      ...seated.slice(0, -3), second, third, first,
+      ...this.members.filter((member) => member.role === 'spectator'),
+    ];
+    this.commit();
+    return true;
+  }
+
+  /**
    * Takes a member out of the room (and out of the match being played), and says goodbye to its connection.
    * @param {MemberRecord} member
    * @param {ByeReason} reason
@@ -661,17 +706,22 @@ export class HostRoom {
     if (link !== undefined) this.dismiss(link, reason);
     this.goneSince.delete(member.id);
     this.lastTauntAt.delete(member.id);
-    if (this.phase === 'lobby') this.fillSeats();
+    if (this.phase === 'lobby') this.reseat();
   }
 
-  /** In the lobby, spectators take the free seats in join order. */
-  fillSeats() {
-    let seated = this.members.filter((member) => member.role === 'player').length;
+  /**
+   * Makes the seats match the format, in the lobby: the first players of the room's join order take them (the
+   * host is the first of all and never loses its seat), and whoever is beyond them watches. So a smaller
+   * format sends the latest arrivals to the spectators, and a larger one seats them again in the same order.
+   */
+  reseat() {
+    const { seats } = modeRule(this.mode);
+    let taken = 0;
     for (const member of this.members) {
-      if (member.role === 'spectator' && seated < MAX_PLAYERS) {
-        member.role = 'player';
-        seated += 1;
-      }
+      // A demoted player keeps its place in the list, which is where its join order puts it: it is first in
+      // line for a seat again. (The spectator cap only ever limits who may join, never who is already here.)
+      member.role = taken < seats ? 'player' : 'spectator';
+      if (member.role === 'player') taken += 1;
     }
   }
 
@@ -834,7 +884,7 @@ export class HostRoom {
     return {
       code: this.code,
       phase: this.phase,
-      settings: { targetScore: this.targetScore },
+      settings: { targetScore: this.targetScore, mode: this.mode },
       members: this.members.map(({ id, name, role }) => ({
         id, name, role, connected: this.isConnected(id), isHost: id === this.hostId,
       })),
@@ -901,11 +951,12 @@ export class HostRoom {
     this.savedAt = this.clock.now();
     /** @type {HostSnapshot} */
     const snapshot = {
-      v: 1,
+      v: 2,
       savedAt: this.savedAt,
       code: this.code,
       phase: this.phase,
       targetScore: this.targetScore,
+      mode: this.mode,
       hostId: this.hostId,
       members: this.members,
       kicked: this.kicked,

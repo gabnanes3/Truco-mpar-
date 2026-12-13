@@ -15,7 +15,7 @@ describe('lobby', () => {
     assert.deepEqual(snapshot.room, {
       code: table.code,
       phase: 'lobby',
-      settings: { targetScore: 12 },
+      settings: { targetScore: 12, mode: 'todos' },
       members: [{ id: 'player-ana', name: 'Ana', role: 'player', connected: true, isHost: true }],
     });
     assert.deepEqual(snapshot.you, { id: 'player-ana', role: 'player', isHost: true });
@@ -174,7 +174,8 @@ describe('spectators', () => {
     table.client('Bia').leave();
     table.settle();
     assert.equal(table.snap('Caio').room.phase, 'ended');
-    assert.deepEqual(table.snap('Caio').game?.result, { winner: 'player-ana', reason: 'abandon' });
+    assert.deepEqual(table.snap('Caio').game?.result, { winnerTeam: 0, reason: 'abandon' });
+    assert.deepEqual(table.snap('Caio').game?.teams[0], ['player-ana']);
     duda.newMatch();
     table.settle();
     assert.equal(table.snap('Ana').room.phase, 'ended');
@@ -249,7 +250,8 @@ describe('kick and leave', () => {
     table.client('Bia').leave();
     table.settle(500);
     assert.equal(table.snap('Ana').room.phase, 'ended');
-    assert.deepEqual(table.snap('Ana').game?.result, { winner: 'player-ana', reason: 'abandon' });
+    assert.deepEqual(table.snap('Ana').game?.result, { winnerTeam: 0, reason: 'abandon' });
+    assert.deepEqual(table.snap('Ana').game?.teams[0], ['player-ana']);
     assert.equal(table.snap('Ana').timer, null);
   });
 

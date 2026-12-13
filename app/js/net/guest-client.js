@@ -4,6 +4,7 @@
 import { DEFAULT_TARGET } from '../engine/game.js';
 import { createEnv } from './env.js';
 import { clearLastRoom, loadLastRoom, saveLastRoom } from './identity.js';
+import { DEFAULT_MODE } from './modes.js';
 import { PROTOCOL_VERSION, normalizeCode, parseHostMessage } from './protocol.js';
 
 /** @typedef {import('./types.js').GameClient} GameClient */
@@ -12,6 +13,7 @@ import { PROTOCOL_VERSION, normalizeCode, parseHostMessage } from './protocol.js
 /** @typedef {import('./types.js').RoomError} RoomError */
 /** @typedef {import('./types.js').ConnectionState} ConnectionState */
 /** @typedef {import('./types.js').TargetScore} TargetScore */
+/** @typedef {import('./types.js').RoomMode} RoomMode */
 /** @typedef {import('./transport.js').Transport} Transport */
 /** @typedef {import('./transport.js').Connection} Connection */
 /** @typedef {import('./transport.js').PendingConnect} PendingConnect */
@@ -144,7 +146,7 @@ export class GuestClient {
     this.send({ t: 'taunt', id: tauntId });
   }
 
-  // The four below are the host's alone: a guest may ask, and the host refuses.
+  // The six below are the host's alone: a guest may ask, and the host refuses.
   start() {
     this.send({ t: 'start' });
   }
@@ -161,6 +163,15 @@ export class GuestClient {
   /** @param {TargetScore} target */
   setTargetScore(target) {
     this.send({ t: 'setTarget', target });
+  }
+
+  /** @param {RoomMode} mode */
+  setMode(mode) {
+    this.send({ t: 'setMode', mode });
+  }
+
+  swapTeams() {
+    this.send({ t: 'swapTeams' });
   }
 
   /** Leaves the room for good: the seat is given up and nothing reconnects. */
@@ -407,7 +418,7 @@ export class GuestClient {
     return {
       seq: state === null ? 0 : state.seq,
       room: state === null
-        ? { code: this.code, phase: 'lobby', settings: { targetScore: DEFAULT_TARGET }, members: [] }
+        ? { code: this.code, phase: 'lobby', settings: { targetScore: DEFAULT_TARGET, mode: DEFAULT_MODE }, members: [] }
         : state.room,
       you: state === null ? { id: this.identity.playerId, role: 'spectator', isHost: false } : state.you,
       game: state === null ? null : state.game,

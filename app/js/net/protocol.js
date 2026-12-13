@@ -4,6 +4,7 @@
 import { isCard } from '../engine/cards.js';
 import { TARGET_OPTIONS } from '../engine/rules.js';
 import { randomText } from './env.js';
+import { isRoomMode } from './modes.js';
 import { isTauntId } from './taunts.js';
 
 /** @typedef {import('./types.js').RoomInfo} RoomInfo */
@@ -12,9 +13,15 @@ import { isTauntId } from './taunts.js';
 /** @typedef {import('./types.js').TimerInfo} TimerInfo */
 /** @typedef {import('./types.js').RoomEvent} RoomEvent */
 /** @typedef {import('./types.js').TargetScore} TargetScore */
+/** @typedef {import('./types.js').RoomMode} RoomMode */
 /** @typedef {import('./types.js').View} View */
 
-export const PROTOCOL_VERSION = 1;
+/**
+ * Bumped from 1 when the room settings gained `mode`: a page of the previous version and one of this version
+ * cannot read each other's rooms, and saying so (`bad-version`) is much better than a connection that looks
+ * alive and never shows a room.
+ */
+export const PROTOCOL_VERSION = 2;
 
 export const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const CODE_LENGTH = 6;
@@ -40,11 +47,12 @@ const INVISIBLE = /[\u0000-\u001f\u007f-\u009f\u00ad\u200b-\u200f\u2028-\u202f\u
 /** A hello from another protocol version: nothing else about it can be trusted. @typedef {{ t: 'bad-version' }} BadVersion */
 /** @typedef {{ t: 'ping' }} PingMessage */
 /**
- * What a member asks the host to do. The last four are for the host's own seat only.
+ * What a member asks the host to do. The last six are for the host's own seat only.
  * @typedef {{ t: 'play', card: string } | { t: 'truco' } | { t: 'respond', accept: boolean }
  *   | { t: 'taunt', id: string } | { t: 'leave' }
  *   | { t: 'start' } | { t: 'kick', playerId: string } | { t: 'newMatch' }
- *   | { t: 'setTarget', target: TargetScore }} Intent
+ *   | { t: 'setTarget', target: TargetScore } | { t: 'setMode', mode: RoomMode }
+ *   | { t: 'swapTeams' }} Intent
  */
 /** @typedef {HelloMessage | BadVersion | PingMessage | Intent} ClientMessage */
 
@@ -166,6 +174,7 @@ export function parseClientMessage(raw) {
     case 'leave':
     case 'start':
     case 'newMatch':
+    case 'swapTeams':
       return exactRecord(raw, ['t']) === null ? null : { t: type };
     case 'play': {
       const message = exactRecord(raw, ['t', 'card']);
@@ -186,6 +195,10 @@ export function parseClientMessage(raw) {
     case 'setTarget': {
       const message = exactRecord(raw, ['t', 'target']);
       return message !== null && isTargetScore(message.target) ? { t: type, target: message.target } : null;
+    }
+    case 'setMode': {
+      const message = exactRecord(raw, ['t', 'mode']);
+      return message !== null && isRoomMode(message.mode) ? { t: type, mode: message.mode } : null;
     }
     default:
       return null;
@@ -242,8 +255,8 @@ function isRoomInfo(value) {
   const room = exactRecord(value, ['code', 'phase', 'settings', 'members']);
   if (room === null || normalizeCode(room.code) !== room.code) return false;
   if (room.phase !== 'lobby' && room.phase !== 'match' && room.phase !== 'ended') return false;
-  const settings = exactRecord(room.settings, ['targetScore']);
-  if (settings === null || !isTargetScore(settings.targetScore)) return false;
+  const settings = exactRecord(room.settings, ['targetScore', 'mode']);
+  if (settings === null || !isTargetScore(settings.targetScore) || !isRoomMode(settings.mode)) return false;
   return Array.isArray(room.members) && room.members.length <= 32 && room.members.every((item) => {
     const member = exactRecord(item, ['id', 'name', 'role', 'connected', 'isHost']);
     return member !== null && isPlayerId(member.id) && typeof member.name === 'string'
@@ -276,6 +289,8 @@ function isViewLike(value) {
   const view = /** @type {Record<string, unknown>} */ (value);
   const { hand } = view;
   if (!isTargetScore(view.targetScore) || typeof view.phase !== 'string' || typeof view.dealer !== 'string') return false;
+  if (!Array.isArray(view.teams)
+    || !view.teams.every((team) => Array.isArray(team) && team.every((id) => typeof id === 'string'))) return false;
   if (!Array.isArray(view.players) || !view.players.every((item) => {
     const player = exactRecord(item, ['id', 'name', 'score', 'removed']);
     return player !== null && typeof player.id === 'string' && typeof player.name === 'string'
